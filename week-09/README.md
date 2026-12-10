@@ -23,5 +23,5 @@ My vignette uses `tidyr::complete()` to add missing fish-station combinations an
 I extended Troy Tournat’s cherry blossom vignette using the same dataset. The extension uses `tidyr::complete()` to track missing bloom dates and compares annual averages for all sites reporting that season with averages for a fixed set of sites. It applies the same concern about missing records and denominators that motivated my CREATE vignette.
 
 - [Troy Tournat’s original vignette](https://github.com/DW8888/fall2027-data607-tidyverse-assignment/blob/main/troy-tournat_vignette.qmd)
-- [Extension Quarto source](https://github.com/NawelMe/fall2027-data607-tidyverse-assignment/blob/05d8eac49244ec088996930df8eefd9fef0b0533/Noelle_Messaoudi_Troy_Tournat_Extension.qmd)
+- [Extension Quarto source](https://github.com/NawelMe/fall2027-data607-tidyverse-assignment/blob/bcd9852746406efd826d4336c2a16d3013231ee2/Noelle_Messaoudi_Troy_Tournat_Extension.qmd)
 - [Class pull request #35](https://github.com/DW8888/fall2027-data607-tidyverse-assignment/pull/35)
