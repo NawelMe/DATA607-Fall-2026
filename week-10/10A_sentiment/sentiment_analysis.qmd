@@ -1,0 +1,375 @@
+---
+title: "Assignment 10A: Sentiment Analysis, from Jane Austen to the State of the Union"
+author: "Noelle Messaoudi"
+date: today
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: true
+    theme: flatly
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Introduction
+
+Chapter 2 of *Text Mining with R* shows how to measure the mood of a text by matching its words against a sentiment lexicon, a list of words scored as positive or negative. In this report I first re-run the Jane Austen example from the chapter, then extend it in two ways the assignment asks for: a different corpus (two centuries of U.S. State of the Union addresses) and an extra lexicon (Jockers-Rinker). I wanted to see how the results change when I use a different corpus and sentiment dictionary.
+
+## Approach
+
+I reproduced the main examples from Chapter 2 using six Jane Austen novels, including the joy words in *Emma* and the comparison of three lexicons in *Pride and Prejudice*. I then applied the same approach to State of the Union addresses with a fourth lexicon. I compared the scores, word coverage, and patterns over time to see how the choice of text and dictionary affects the results.
+
+## Source of the base example
+
+The base example comes from Chapter 2 of this book:
+
+> Silge, J., & Robinson, D. (2017). *Text Mining with R: A Tidy Approach*. O'Reilly Media. Chapter 2, "Sentiment analysis with tidy data." <https://www.tidytextmining.com/sentiment.html>
+
+The original R Markdown source is here: <https://github.com/juliasilge/tidy-text-mining/blob/main/02-sentiment-analysis.Rmd>. The book is shared under a Creative Commons Attribution-NonCommercial-ShareAlike (CC BY-NC-SA 3.0 US) license. The code in Part 1 follows the code in the book. My changes are small: I name the join column (`by = "word"`), I mark the joins where a word can match more than one lexicon row (`relationship = "many-to-many"`, which newer versions of dplyr ask for), and I use a color-blind-friendly palette. I left out the word clouds from the book and its sections on sentences and chapters. Part 2 is my own work.
+
+## Setup
+
+```{r setup}
+library(tidyverse)
+library(tidytext)
+library(janeaustenr)   # the six Austen novels
+library(sotu)          # State of the Union addresses, 1790-2020
+
+# A color-blind-friendly palette (Okabe-Ito)
+pal <- c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9")
+```
+
+If you have not already, install the packages once: `install.packages(c("tidyverse", "tidytext", "janeaustenr", "sotu", "lexicon", "textdata", "knitr"))`.
+
+The AFINN and NRC lexicons come from the `textdata` package. The first time you ask for each one, R stops and asks whether you accept the license of the lexicon and want to download it. **In the console (not in this report), run these two lines once and answer `1` when asked:**
+
+```r
+get_sentiments("afinn")
+get_sentiments("nrc")
+```
+
+After accepting the applicable licenses, the data are cached locally for rendering. I use R 4.1 or later and dplyr 1.1.1 or later for the native pipe and join syntax.
+
+```{r lexicons}
+bing  <- get_sentiments("bing")    # word, sentiment (positive / negative)
+afinn <- get_sentiments("afinn")   # word, value (-5 to 5)
+nrc   <- get_sentiments("nrc")     # word, sentiment (positive, negative, joy, fear, ...)
+
+# The extra lexicon from another R package: Jockers-Rinker, polarity from -1 to 1
+jr <- lexicon::hash_sentiment_jockers_rinker |>
+  as.data.frame() |>
+  as_tibble() |>
+  rename(word = x, value = y)
+
+tibble(lexicon = c("Bing", "AFINN", "NRC", "Jockers-Rinker"),
+       entries = c(nrow(bing), nrow(afinn), nrow(nrc), nrow(jr)),
+       scores  = c("positive / negative", "-5 to 5", "positive, negative, joy, fear and more",
+                   "-1 to 1")) |>
+  rename(Lexicon = lexicon, Entries = entries, `How words are scored` = scores) |>
+  knitr::kable()
+```
+
+Some Jockers-Rinker entries are two-word phrases (like "a plus"). Since I score one word at a time, those cannot match, so they are ignored.
+
+## Part 1: Reproducing the example from the book
+
+### One word per row
+
+```{r tidy-books}
+tidy_books <- austen_books() |>
+  group_by(book) |>
+  mutate(
+    linenumber = row_number(),
+    chapter = cumsum(str_detect(text, regex("^chapter [\\divxlc]", ignore_case = TRUE)))
+  ) |>
+  ungroup() |>
+  unnest_tokens(word, text)
+
+tidy_books |> count(book, name = "words") |> knitr::kable()
+```
+
+### The most common joy words in *Emma*
+
+```{r emma-joy}
+nrc_joy <- nrc |> filter(sentiment == "joy")
+
+emma_joy <- tidy_books |>
+  filter(book == "Emma") |>
+  inner_join(nrc_joy, by = "word", relationship = "many-to-many") |>
+  count(word, sort = TRUE)
+
+emma_joy |> slice_head(n = 10) |> knitr::kable()
+stopifnot(emma_joy$word[1] == "good")   # the book also finds "good" first
+```
+
+The output in the book for this step starts with *good*, *young*, *friend*, *hope* and *happy*, so that is what to compare against.
+
+### How sentiment moves through each novel
+
+Single lines have too few words to score, so I add up sentiment over blocks of 80 lines. Net sentiment for a block is the number of positive words minus negative words, using the Bing lexicon.
+
+```{r austen-sentiment, fig.height=7, fig.width=8}
+#| fig-alt: "Six bar charts, one per Jane Austen novel, showing net sentiment for each 80-line block from beginning to end. Most blocks are positive. Each novel has a few clearly negative stretches, mostly in the middle and late sections."
+jane_austen_sentiment <- tidy_books |>
+  inner_join(bing, by = "word", relationship = "many-to-many") |>
+  count(book, index = linenumber %/% 80, sentiment) |>
+  pivot_wider(names_from = sentiment, values_from = n, values_fill = 0) |>
+  mutate(sentiment = positive - negative)
+
+ggplot(jane_austen_sentiment, aes(index, sentiment, fill = book)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = rep(pal, 2)[1:6]) +
+  facet_wrap(~ book, ncol = 2, scales = "free_x") +
+  labs(title = "Net sentiment through each Austen novel (Bing)",
+       x = "Position in the novel (80-line blocks)", y = "Net sentiment") +
+  theme_minimal(base_size = 13)
+```
+
+### Comparing three lexicons on *Pride and Prejudice*
+
+AFINN gives each word a number, so I add the numbers up. Bing and NRC just label words positive or negative, so I count the labels. Since they use different scales, I compare the shapes and not the sizes.
+
+```{r three-lexicons, fig.height=7, fig.width=8}
+#| fig-alt: "Three bar charts stacked vertically, for the AFINN, Bing and NRC lexicons, each showing sentiment across the blocks of Pride and Prejudice. The three have similar shapes, with the same dips and peaks, but the NRC and AFINN scales are larger than Bing's."
+pride_prejudice <- tidy_books |> filter(book == "Pride & Prejudice")
+
+afinn_pp <- pride_prejudice |>
+  inner_join(afinn, by = "word") |>
+  mutate(index = linenumber %/% 80) |>
+  summarise(sentiment = sum(value), .by = index) |>
+  mutate(method = "AFINN")
+
+bing_nrc_pp <- bind_rows(
+  pride_prejudice |>
+    inner_join(bing, by = "word", relationship = "many-to-many") |>
+    mutate(method = "Bing et al."),
+  pride_prejudice |>
+    inner_join(filter(nrc, sentiment %in% c("positive", "negative")), by = "word",
+               relationship = "many-to-many") |>
+    mutate(method = "NRC")
+) |>
+  count(method, index = linenumber %/% 80, sentiment) |>
+  pivot_wider(names_from = sentiment, values_from = n, values_fill = 0) |>
+  mutate(sentiment = positive - negative)
+
+pp_lexicons <- bind_rows(afinn_pp, bing_nrc_pp)
+
+ggplot(pp_lexicons, aes(index, sentiment, fill = method)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = pal[1:3]) +
+  facet_wrap(~ method, ncol = 1, scales = "free_y") +
+  labs(title = "Three lexicons on Pride and Prejudice",
+       x = "Position in the novel (80-line blocks)", y = "Sentiment") +
+  theme_minimal(base_size = 13)
+
+pp_wide <- pp_lexicons |> select(method, index, sentiment) |> pivot_wider(names_from = method, values_from = sentiment)
+pp_cor <- cor(select(pp_wide, -index), use = "complete.obs")
+round(pp_cor, 2) |> knitr::kable()
+```
+
+I compare the correlations and the plot to see whether the lexicons identify similar peaks and dips. Different coverage and scoring weights can produce different totals.
+
+### The words that drive the scores
+
+```{r austen-words, fig.height=4.5, fig.width=8}
+#| fig-alt: "Two bar charts of the ten words that contribute most to negative and positive sentiment across Austen's novels. The top negative word is miss, by a large margin. The top positive words include well, good and great."
+bing_word_counts <- tidy_books |>
+  inner_join(bing, by = "word", relationship = "many-to-many") |>
+  count(word, sentiment, sort = TRUE) |>
+  ungroup()
+
+bing_word_counts |>
+  group_by(sentiment) |>
+  slice_max(n, n = 10, with_ties = FALSE) |>
+  ungroup() |>
+  mutate(word = reorder(word, n)) |>
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = c(negative = pal[5], positive = pal[1])) +
+  facet_wrap(~ sentiment, scales = "free_y") +
+  labs(x = "Contribution to sentiment", y = NULL) +
+  theme_minimal(base_size = 13)
+
+stopifnot(bing_word_counts$word[1] == "miss")
+```
+
+The top negative word is **miss**. That is a flaw: in Austen it is almost always a title ("Miss Woodhouse"), not the verb. The book points this out and suggests dropping it. I leave it in so the numbers match the book, but I keep it in mind below.
+
+## Part 2: The extension
+
+### A different corpus: State of the Union addresses
+
+I chose the State of the Union corpus from the `sotu` package because official political addresses use language differently from nineteenth-century fiction. Some historical addresses were delivered in writing rather than spoken aloud. I restrict my analysis to 1790–2020.
+
+```{r sotu-tidy}
+sotu_tidy <- tibble(address = seq_along(sotu_text), text = sotu_text) |>
+  bind_cols(select(as_tibble(sotu_meta), president, year, party)) |>
+  filter(between(year, 1790, 2020))
+
+sotu_words <- sotu_tidy |> unnest_tokens(word, text)
+
+word_counts <- sotu_words |> count(address, name = "total_words")
+stopifnot(nrow(word_counts) == nrow(sotu_tidy))
+
+summary(word_counts$total_words)
+```
+
+I analyzed **`r nrow(sotu_tidy)`** addresses, ranging from **`r min(word_counts$total_words)`** to **`r max(word_counts$total_words)`** words. I score each address **per 1,000 words** and not as a raw total, otherwise the longest speeches would always look the most extreme.
+
+### Scoring every address with four lexicons
+
+```{r sotu-scores}
+nrc_pn <- nrc |> filter(sentiment %in% c("positive", "negative"))
+
+net_count <- function(df) {
+  df |>
+    summarise(score = sum(if_else(sentiment == "positive", 1L, -1L)),
+              .by = address)
+}
+
+score_bing  <- sotu_words |> inner_join(bing, by = "word", relationship = "many-to-many") |> net_count() |> rename(bing = score)
+score_nrc   <- sotu_words |> inner_join(nrc_pn, by = "word", relationship = "many-to-many") |> net_count() |> rename(nrc = score)
+score_afinn <- sotu_words |> inner_join(afinn, by = "word") |> summarise(afinn = sum(value), .by = address)
+score_jr    <- sotu_words |> inner_join(jr, by = "word") |> summarise(jr = sum(value), .by = address)
+
+scores <- sotu_tidy |>
+  select(address, president, year, party) |>
+  left_join(word_counts, by = "address") |>
+  left_join(score_bing,  by = "address") |>
+  left_join(score_afinn, by = "address") |>
+  left_join(score_jr,    by = "address") |>
+  left_join(score_nrc,   by = "address") |>
+  mutate(across(c(bing, afinn, jr, nrc), \(x) 1000 * replace_na(x, 0) / total_words))
+
+scores |> slice_head(n = 5) |> mutate(across(c(bing, afinn, jr, nrc), \(x) round(x, 1))) |>
+  select(president, year, total_words, bing, afinn, jr, nrc) |> knitr::kable()
+```
+
+### How much of each text does a lexicon even see?
+
+```{r coverage}
+coverage <- function(words) {
+  tibble(Bing = mean(words %in% bing$word), AFINN = mean(words %in% afinn$word),
+         NRC = mean(words %in% nrc_pn$word), `Jockers-Rinker` = mean(words %in% jr$word))
+}
+
+bind_rows(`Austen novels` = coverage(tidy_books$word),
+          `State of the Union` = coverage(sotu_words$word), .id = "Corpus") |>
+  mutate(across(-Corpus, \(x) scales::percent(x, accuracy = 0.1))) |>
+  knitr::kable()
+```
+
+I measure coverage as the proportion of all word tokens matched by each scoring dictionary. For NRC, I count only its positive and negative entries, since those are the labels used for this comparison. Higher coverage does not necessarily mean better accuracy.
+
+### Do the four lexicons agree?
+
+```{r agreement}
+lex_cor <- scores |> select(Bing = bing, AFINN = afinn, `Jockers-Rinker` = jr, NRC = nrc) |> cor()
+round(lex_cor, 2) |> knitr::kable()
+```
+
+```{r sign-disagreement}
+n_neg <- scores |>
+  summarise(Bing = sum(bing < 0), AFINN = sum(afinn < 0), `Jockers-Rinker` = sum(jr < 0), NRC = sum(nrc < 0))
+n_neg |> knitr::kable()
+```
+
+I use the correlation table to compare how the four lexicons rank addresses by score. The negative-score counts show whether agreement on relative sentiment also means agreement on the sign of the score.
+
+### How sentiment changes over time
+
+Each lexicon uses its own scale, so to put them on one chart I convert each score to a z-score (how many standard deviations above or below the average of that lexicon).
+
+```{r sotu-trend, fig.height=5.5, fig.width=9}
+#| fig-alt: "Line chart of smoothed sentiment in State of the Union addresses from 1790 to 2020, for four lexicons. All four lines fall from the late 1700s into the late 1800s, stay low until about 1950, jump to a peak in the second half of the twentieth century and ease off after 2000."
+lex_labels <- c(bing = "Bing", afinn = "AFINN", jr = "Jockers-Rinker", nrc = "NRC")
+
+scores_long <- scores |>
+  pivot_longer(c(bing, afinn, jr, nrc), names_to = "lexicon", values_to = "score") |>
+  mutate(z = (score - mean(score)) / sd(score), .by = lexicon) |>
+  mutate(lexicon = factor(lexicon, levels = names(lex_labels), labels = lex_labels))
+
+ggplot(scores_long, aes(year, z, color = lexicon, linetype = lexicon)) +
+  geom_smooth(method = "loess", formula = y ~ x, span = 0.3, se = FALSE, linewidth = 1.3) +
+  scale_color_manual(values = pal[c(1, 2, 3, 5)]) +
+  labs(title = "Sentiment of State of the Union addresses over time",
+       subtitle = "Smoothed z-scores: above 0 is more positive than that lexicon's average address",
+       x = "Year", y = "Sentiment (z-score)", color = NULL, linetype = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+```{r era-table}
+eras <- scores |>
+  mutate(era = cut(year, breaks = c(1789, 1849, 1899, 1949, 1999, 2020),
+                   labels = c("1790-1849", "1850-1899", "1900-1949", "1950-1999", "2000-2020"))) |>
+  summarise(addresses = n(), across(c(bing, afinn, jr, nrc), \(x) round(mean(x), 1)), .by = era) |>
+  arrange(era)
+
+eras |>
+  rename(Era = era, Addresses = addresses, Bing = bing, AFINN = afinn,
+         `Jockers-Rinker` = jr, NRC = nrc) |>
+  knitr::kable()
+```
+
+The table shows the mean score per 1,000 words across addresses in each era. Each address receives equal weight, regardless of its length.
+
+### Which words drive the scores in this corpus?
+
+```{r sotu-words}
+sotu_bing_words <- sotu_words |>
+  inner_join(bing, by = "word", relationship = "many-to-many") |>
+  count(word, sentiment, sort = TRUE)
+
+bind_rows(`Austen novels` = bing_word_counts, `State of the Union` = sotu_bing_words, .id = "corpus") |>
+  group_by(corpus, sentiment) |>
+  slice_max(n, n = 7, with_ties = FALSE) |>
+  summarise(top_words = paste0(word, " (", n, ")", collapse = ", "), .groups = "drop") |>
+  rename(Corpus = corpus, Sentiment = sentiment, `Top words (count)` = top_words) |>
+  knitr::kable()
+```
+
+```{r numbers}
+austen_net <- bing_word_counts |> summarise(net = sum(if_else(sentiment == "positive", n, -n))) |> pull(net)
+austen_net_1000 <- 1000 * austen_net / nrow(tidy_books)
+sotu_net <- sotu_bing_words |> summarise(net = sum(if_else(sentiment == "positive", n, -n))) |> pull(net)
+sotu_net_1000 <- 1000 * sotu_net / nrow(sotu_words)
+
+low_bing <- scores |> slice_min(bing, n = 1, with_ties = FALSE)
+top_era_bing <- eras |> slice_max(bing, n = 1, with_ties = FALSE)
+low_era_bing <- eras |> slice_min(bing, n = 1, with_ties = FALSE)
+bj_cor <- lex_cor["Bing", "Jockers-Rinker"]
+cov_tab <- bind_rows(austen = coverage(tidy_books$word), sotu = coverage(sotu_words$word), .id = "corpus")
+cov_jr_sotu   <- cov_tab[["Jockers-Rinker"]][cov_tab$corpus == "sotu"]
+cov_bing_sotu <- cov_tab[["Bing"]][cov_tab$corpus == "sotu"]
+neg_bing <- n_neg[["Bing"]]; neg_afinn <- n_neg[["AFINN"]]; neg_jr <- n_neg[["Jockers-Rinker"]]; neg_nrc <- n_neg[["NRC"]]
+```
+
+## How the results differ from the original example
+
+1. **Overall sentiment.** With the same Bing lexicon, the Austen novels average **`r round(austen_net_1000, 1)`** net sentiment points per 1,000 words, while the State of the Union addresses average **`r round(sotu_net_1000, 1)`**. I interpret this difference alongside the word-frequency table rather than assuming a higher score means a genuinely happier text.
+2. **The "negative" words are different, and some are false alarms.** In Austen the top negative word is *miss*, a title and not an emotion. In the speeches the top negative words include *debt*, *problems* and *danger* (reasonable), but also *object* and *issue*, which are just ordinary nouns here. Each corpus has its own mistakes, so a lexicon built from reviews and tweets cannot be trusted blindly on novels or speeches.
+3. **A real pattern over time, not just a flat score.** In the Bing scores, the **`r top_era_bing$era`** era is the most positive and **`r low_era_bing$era`** the least,. I use the other three lexicons and the trend chart to assess whether the pattern is consistent. Historical events may help explain the differences, but the analysis cannot establish causation.
+4. **The new lexicon agrees on the shape but not on the details.** Jockers-Rinker correlates **`r round(bj_cor, 2)`** with Bing across addresses and sees more words (about **`r scales::percent(cov_jr_sotu, accuracy = 1)`** of the words in the speeches versus **`r scales::percent(cov_bing_sotu, accuracy = 1)`** for Bing). Because Jockers-Rinker uses a different weighting system, I do not interpret larger raw scores as evidence of greater accuracy.
+5. **Whether an address is "negative" depends on the lexicon.** On Bing, **`r neg_bing`** of the **`r nrow(scores)`** addresses score below zero (the lowest is **`r low_bing$president` `r low_bing$year`**), on AFINN **`r neg_afinn`**, and on Jockers-Rinker and NRC **`r neg_jr`** and **`r neg_nrc`**. I interpret these totals as dictionary scores rather than proof of the speakers’ actual emotions.
+
+## Conclusions
+
+Re-running the example from the book worked, and it matched the results in the book: the same top joy word in *Emma* and the same top Bing word across the novels. Extending it showed me two things. First, lexicons are good at ranking texts (which speech is more upbeat than another) and much worse at absolute claims (is this speech positive or negative?). I found that comparing correlations and negative-score counts is more informative than relying on a single dictionary. Second, a lexicon is only as good as the match between its words and the text. The same dictionary flags *miss* in novels and *object* and *issue* in speeches, so I would look at the top-contributing words every time before trusting a score.
+
+Limits: the method counts single words, so "not good" scores as positive, and it ignores sarcasm and context. The speeches are 230 years of changing language, and all four lexicons were built from modern text. I chose the era boundaries myself; any historical explanation for these patterns is interpretive. The corpus also mixes written and spoken addresses, and a dictionary score does not establish the president’s intent.
+
+To take this further I would try a negation-aware method (bigrams like "not good", which the book also discusses), build a small custom stop list for words like *miss*, *object* and *issue*, and compare the parties or the individual presidents.
+
+## References
+
+- Silge, J., & Robinson, D. (2017). *Text Mining with R: A Tidy Approach*. O’Reilly Media. [Chapter 2](https://www.tidytextmining.com/sentiment.html) and [original R Markdown source](https://github.com/juliasilge/tidy-text-mining/blob/main/02-sentiment-analysis.Rmd).
+- [State of the Union address metadata, sotu R package](https://search.r-project.org/CRAN/refmans/sotu/html/sotu_meta.html). Source: The American Presidency Project, University of California, Santa Barbara.
+- [Combined Jockers & Rinker Polarity Lookup Table, lexicon R package](https://search.r-project.org/CRAN/refmans/lexicon/html/hash_sentiment_jockers_rinker.html).
+
+## AI Use
+
+I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial and code review and GitHub publishing.
