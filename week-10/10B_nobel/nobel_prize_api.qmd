@@ -1,0 +1,333 @@
+---
+title: "Assignment 10B: Four Questions About the Nobel Prizes"
+author: "Noelle Messaoudi"
+date: today
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: true
+    theme: flatly
+execute:
+  echo: true
+  warning: false
+---
+
+## Introduction
+
+The Nobel Prize organization has a free public API that returns every laureate as JSON. I am using it to answer four questions: which prize categories have the most winners, how often a prize is shared, which countries lost the most laureates to other countries, and how old winners are when they get the prize. One of the four (the country question) needs me to compare two different fields for each person, not just count rows.
+
+## Approach
+
+I retrieve the laureates in pages, cache the JSON locally, and transform it into two tidy tables: one row per laureate and one row per laureate-prize record. I join the tables to answer my four questions using counts, comparisons, and visualizations.
+
+## The API and the data
+
+- **API:** Nobel Prize Developer Zone, Laureates API v2.1: <https://api.nobelprize.org/2.1/laureates>
+- **What it returns:** one record per laureate (people and organizations), with birth details and a list of the prizes they won. Each prize has a year, a category, and the institutions they were affiliated with.
+- **How I get it:** the API hands out the data in pages, so I ask for 25 laureates at a time. The terms of use of the API are linked from every response; the data is used here for coursework.
+
+```{r setup}
+library(tidyverse)
+library(httr)
+library(jsonlite)
+
+# A color-blind-friendly palette (Okabe-Ito) used for every chart
+pal <- c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9")
+
+base_url  <- "https://api.nobelprize.org/2.1/laureates"
+page_size <- 25
+
+# Return the year from the API birth date (YYYY-MM-DD), even if day/month are unknown.
+birth_year_from <- function(x) {
+  year <- pluck(x, "birth", "year", .default = NA_character_)
+  if (is.na(year)) year <- substr(pluck(x, "birth", "date", .default = NA_character_), 1, 4)
+  year <- suppressWarnings(as.integer(year))
+  if (is.na(year) || year <= 0) NA_integer_ else year
+}
+```
+
+```{r fetch}
+# Get one page of laureates. If I already saved that page, read it from disk.
+get_page <- function(offset) {
+  file <- file.path("data", "pages", sprintf("laureates_%05d.json", as.integer(offset)))
+
+  if (!file.exists(file)) {
+    resp <- RETRY("GET", base_url,
+                  query = list(limit = page_size, offset = offset),
+                  config = user_agent("DATA607 coursework (R httr)"),
+                  timeout(60),
+                  times = 5, pause_min = 2)
+    stop_for_status(resp)
+    dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+    body <- content(resp, as = "text", encoding = "UTF-8")
+    parsed <- fromJSON(body, simplifyVector = FALSE)
+    stopifnot(!is.null(parsed$laureates), !is.null(parsed$meta$count))
+    write_file(body, file)
+  }
+
+  fromJSON(read_file(file), simplifyVector = FALSE)
+}
+
+first <- get_page(0)
+total <- as.integer(first$meta$count)
+stopifnot(length(total) == 1, !is.na(total), total > 0)
+pages <- map(seq(0, total - 1, by = page_size), get_page)
+
+laureates_raw <- list_flatten(map(pages, "laureates"))
+length(laureates_raw)
+```
+
+The first render needs internet access. It creates the `data/pages/` folder and stores the retrieved JSON pages locally; subsequent renders reuse those files. To refresh the dataset, delete the entire cache folder before rendering again. The report covers the data available in the saved API response.
+
+## Cleaning the JSON
+
+I asked `fromJSON()` to keep the data as nested lists (`simplifyVector = FALSE`), because the records are not all the same shape. Organizations have an `orgName` and no birth information, and some prizes have no affiliation at all, so a plain data frame conversion would break.
+
+```{r tidy}
+# One row per laureate
+laureates <- tibble(
+  id         = map_chr(laureates_raw, "id"),
+  name       = map_chr(laureates_raw, \(x) pluck(x, "knownName", "en",
+                         .default = pluck(x, "orgName", "en", .default = NA_character_))),
+  type       = map_chr(laureates_raw, \(x) if (!is.null(x$orgName)) "organization" else "person"),
+  gender     = map_chr(laureates_raw, \(x) pluck(x, "gender", .default = NA_character_)),
+  birth_year = map_int(laureates_raw, birth_year_from),
+  birth_country = map_chr(laureates_raw, \(x) pluck(x, "birth", "place", "countryNow", "en",
+                                                    .default = NA_character_))
+)
+
+# One row per prize won (a few people won more than once)
+prizes <- map(laureates_raw, \(x) {
+  map(x$nobelPrizes, \(p) tibble(
+    id            = x$id,
+    award_year    = as.integer(p$awardYear),
+    category      = pluck(p, "category", "en", .default = NA_character_),
+    affil_country = pluck(p, "affiliations", 1, "countryNow", "en", .default = NA_character_)
+  )) |> list_rbind()
+}) |> list_rbind()
+
+nobel <- prizes |> left_join(laureates, by = "id")
+
+stopifnot(nrow(laureates) == total, !anyDuplicated(laureates$id),
+          nrow(nobel) >= nrow(laureates), !anyNA(nobel$category))
+nobel |> slice_head(n = 5) |> select(name, type, award_year, category, birth_country, affil_country)
+```
+
+### Cleaning decisions
+
+- **Nested data.** Birth country and affiliation country sit several levels deep in the JSON, so I pull them out with `pluck()`, which gives `NA` instead of an error when a level is missing.
+- **Organizations.** `r sum(laureates$type == "organization")` laureates are organizations (like the Red Cross). They have no birth year or birth country, so they are counted in the first two questions but left out of the two that need a person.
+- **First affiliation only.** A prize can list several institutions. I use the first one, and a few prizes with two affiliations in different countries are counted by whichever is listed first.
+- **Missing affiliations.** Prizes without an affiliation (almost all Peace and Literature prizes) have `NA` and cannot be used in the country question.
+- **Country names.** The "country now" field of the API names a few regions separately from the country they are part of. For the country question I treat Scotland, England, Wales and Northern Ireland as the United Kingdom, and the Faroe Islands as Denmark, otherwise a Scottish-born laureate working in the UK would count as someone who "left".
+
+## Question 1: Which categories have the most laureate-prize records, and how do total counts change over time?
+
+*A plain count, to get a feel for the data.*
+
+```{r q1-code}
+by_category <- nobel |> count(category, sort = TRUE, name = "prize_records")
+
+by_decade <- nobel |>
+  mutate(decade = award_year %/% 10 * 10) |>
+  count(decade, name = "prize_records")
+
+by_category |>
+  rename(Category = category, `Prize records` = prize_records) |>
+  knitr::kable()
+```
+
+```{r q1-plot, fig.height=4.5, fig.width=8}
+#| fig-alt: "Bar chart of laureate-prize records by decade, with counts above each bar. The last decade is incomplete."
+ggplot(by_decade, aes(x = factor(decade), y = prize_records)) +
+  geom_col(fill = pal[1]) +
+  geom_text(aes(label = prize_records), vjust = -0.4, size = 4) +
+  labs(title = "Nobel prize records per decade",
+       subtitle = "The 2020s are still in progress",
+       x = "Decade", y = "Prize records") +
+  theme_minimal(base_size = 14)
+```
+
+```{r q1-numbers}
+top_cat   <- by_category |> slice(1)
+peak_dec  <- by_decade |> slice_max(prize_records, n = 1, with_ties = FALSE)
+least_cat <- by_category |> slice_tail(n = 1)
+```
+
+**Answer.** **`r top_cat$category`** has the most prize records (**`r top_cat$prize_records`**), and **`r least_cat$category`** has the fewest (**`r least_cat$prize_records`**). I count each recipient once per awarded prize, not the number of distinct award events. The busiest decade so far is the **`r peak_dec$decade`s** with **`r peak_dec$prize_records`** records. Counts grew a lot from the middle of the 1900s on, partly because more prizes get shared (next question).
+
+## Question 2: How often is a prize shared, and is that changing?
+
+*A Nobel can go to up to three people. I count how many laureates share each individual prize (the same year and category).*
+
+```{r q2-code}
+per_prize <- nobel |> count(award_year, category, name = "laureates")
+
+share_by_category <- per_prize |>
+  summarise(prizes = n(), avg_laureates = mean(laureates), shared_pct = mean(laureates > 1) * 100,
+            most_sharing = max(laureates),
+            .by = category) |>
+  arrange(desc(avg_laureates))
+
+share_by_decade <- per_prize |>
+  mutate(decade = award_year %/% 10 * 10) |>
+  summarise(prizes = n(), avg_laureates = mean(laureates), .by = decade)
+
+share_by_category |>
+  mutate(avg_laureates = round(avg_laureates, 2), shared_pct = round(shared_pct, 1)) |>
+  rename(Category = category, `Prizes given` = prizes, `Average laureates per prize` = avg_laureates,
+         `Shared prizes (%)` = shared_pct, `Most sharing one prize` = most_sharing) |>
+  knitr::kable()
+```
+
+```{r q2-plot, fig.height=4.5, fig.width=8}
+#| fig-alt: "Line chart of mean laureates per distinct award by decade."
+ggplot(share_by_decade, aes(x = decade, y = avg_laureates)) +
+  geom_line(color = pal[1], linewidth = 1.2) +
+  geom_point(color = pal[1], size = 3) +
+  scale_x_continuous(breaks = seq(1900, 2020, 20)) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.1))) +
+  labs(title = "Average number of laureates sharing a prize",
+       x = "Decade", y = "Laureates per prize") +
+  theme_minimal(base_size = 14)
+```
+
+```{r q2-numbers}
+early <- share_by_decade |> filter(decade == 1900) |> pull(avg_laureates)
+late  <- share_by_decade |> filter(decade == max(decade)) |> pull(avg_laureates)
+most_shared <- share_by_category |> slice(1)
+least_shared <- share_by_category |> slice_tail(n = 1)
+
+# How much of the growth since the 1900s comes from more prizes vs. more sharing?
+d1 <- share_by_decade |> filter(decade == 1900)
+d2 <- share_by_decade |> filter(decade == 2000)
+more_prizes  <- d2$prizes / d1$prizes
+more_sharing <- d2$avg_laureates / d1$avg_laureates
+```
+
+**Answer.** Overall, **`r scales::percent(mean(per_prize$laureates > 1), accuracy = 0.1)`** of distinct prizes were shared. I compare the average number of recipients by decade. In the 1900s a prize had on average **`r round(early, 2)`** laureates, and in the most recent decade it is **`r round(late, 2)`**. The category where sharing is most common is **`r most_shared$category`** (**`r round(most_shared$avg_laureates, 2)`** per prize), and the least is **`r least_shared$category`** (**`r round(least_shared$avg_laureates, 2)`**).
+
+## Question 3: Which country lost the most laureates to other countries?
+
+*This is the question that needs a comparison between two fields: where someone was born (`birth_country`) versus the country of the institution they were affiliated with when they won (`affil_country`). If those differ, I count the birth country as a loss and the affiliation country as a gain. I count each person only once, using their earliest prize with both fields available. Affiliation is a proxy for place of work, not citizenship or proof of migration.*
+
+```{r q3-code}
+uk_parts <- c("Scotland", "England", "Wales", "Northern Ireland")
+
+people <- nobel |>
+  filter(type == "person", !is.na(birth_country), !is.na(affil_country)) |>
+  arrange(award_year, category) |>
+  distinct(id, .keep_all = TRUE) |>
+  mutate(
+    across(c(birth_country, affil_country), \(x) case_when(
+      x %in% uk_parts                ~ "United Kingdom",
+      x %in% c("Faroe Islands (Denmark)", "Faroe Islands") ~ "Denmark",
+      TRUE                           ~ x
+    )),
+    moved = birth_country != affil_country
+  )
+
+lost <- people |> filter(moved) |> count(birth_country, name = "lost") |> rename(country = birth_country)
+gained <- people |> filter(moved) |> count(affil_country, name = "gained") |> rename(country = affil_country)
+
+country_moves <- full_join(lost, gained, by = "country") |>
+  mutate(across(c(lost, gained), \(x) replace_na(x, 0L)), net = gained - lost) |>
+  arrange(desc(lost), country)
+
+country_moves |>
+  slice_head(n = 8) |>
+  rename(Country = country, `Born there, awarded elsewhere` = lost,
+         `Awarded there, born elsewhere` = gained, `Net gain` = net) |>
+  knitr::kable()
+```
+
+```{r q3-plot, fig.height=5, fig.width=8}
+#| fig-alt: "Horizontal bars compare the five highest and five lowest net affiliation gains by country."
+net_plot <- bind_rows(slice_max(country_moves, net, n = 5, with_ties = FALSE),
+                      slice_min(country_moves, net, n = 5, with_ties = FALSE))
+
+ggplot(net_plot, aes(x = net, y = reorder(country, net), fill = net > 0)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = c(`TRUE` = pal[1], `FALSE` = pal[5])) +
+  labs(title = "Net gain or loss of Nobel laureates by country",
+       subtitle = "Awarded there minus born there (people with a known affiliation)",
+       x = "Net laureates", y = NULL) +
+  theme_minimal(base_size = 14)
+```
+
+```{r q3-numbers}
+n_people  <- nrow(people)
+n_moved   <- sum(people$moved)
+top_lost  <- country_moves |> slice(1)
+top_gain  <- country_moves |> slice_max(gained, n = 1, with_ties = FALSE)
+net_loser <- country_moves |> slice_min(net, n = 1, with_ties = FALSE)
+us <- people |> filter(affil_country %in% c("USA", "United States", "United States of America"))
+```
+
+**Answer.** Of **`r n_people`** laureates with a known birth country and affiliation country, **`r n_moved`** (**`r scales::percent(n_moved / n_people, accuracy = 0.1)`**) won while affiliated with a different country than the one they were born in. The country that lost the most is the **`r top_lost$country`** (**`r top_lost$lost`** laureates), though it also gained **`r top_lost$gained`**, so its net change is **`r top_lost$net`**. The biggest net loser is **`r net_loser$country`** (**`r net_loser$net`**), and the country with the most gains is the **`r top_gain$country`**, which gained **`r top_gain$gained`**. Of the **`r nrow(us)`** laureates affiliated with the United States, **`r sum(us$moved)`** (**`r scales::percent(mean(us$moved), accuracy = 0.1)`**) were born somewhere else.
+
+## Question 4: How old are laureates when they win, and does it depend on the category or the era?
+
+*Age at the time of the award is the award year minus the birth year. That can be off by one year (I do not use the exact birthday), and it only applies to people.*
+
+```{r q4-code}
+ages <- nobel |>
+  filter(type == "person", !is.na(birth_year)) |>
+  mutate(age = award_year - birth_year) |>
+  filter(age >= 0, age <= 120)
+
+age_by_category <- ages |>
+  summarise(n = n(), mean_age = mean(age), median_age = median(age),
+            youngest = min(age), oldest = max(age), .by = category) |>
+  arrange(desc(mean_age))
+
+age_by_category |>
+  mutate(mean_age = round(mean_age, 1)) |>
+  rename(Category = category, `Prize records` = n, `Mean age` = mean_age,
+         `Median age` = median_age, Youngest = youngest, Oldest = oldest) |>
+  knitr::kable()
+```
+
+```{r q4-plot, fig.height=5, fig.width=8}
+#| fig-alt: "Scatter plot of estimated age at award versus award year, with a fitted linear trend."
+ggplot(ages, aes(x = award_year, y = age)) +
+  geom_point(alpha = 0.35, color = pal[1]) +
+  geom_smooth(method = "lm", color = pal[5], se = FALSE, linewidth = 1.3) +
+  labs(title = "Age of Nobel laureates when they received the prize",
+       x = "Award year", y = "Age at award") +
+  theme_minimal(base_size = 14)
+```
+
+```{r q4-numbers}
+trend <- lm(age ~ award_year, data = ages)
+per_decade <- coef(trend)[["award_year"]] * 10
+r2 <- summary(trend)$r.squared
+oldest   <- ages |> slice_max(age, n = 1, with_ties = FALSE)
+youngest <- ages |> slice_min(age, n = 1, with_ties = FALSE)
+oldest_cat <- age_by_category |> slice(1)
+youngest_cat <- age_by_category |> slice_tail(n = 1)
+```
+
+**Answer.** Across eligible laureate-prize records, the mean age is about **`r round(mean(ages$age), 1)`** years at award. **`r oldest_cat$category`** laureates are the oldest on average (**`r round(oldest_cat$mean_age, 1)`**) and **`r youngest_cat$category`** laureates are the youngest (**`r round(youngest_cat$mean_age, 1)`**). The oldest winner was **`r oldest$name`** (**`r oldest$age`**, `r oldest$category` `r oldest$award_year`) and the youngest was **`r youngest$name`** (**`r youngest$age`**, `r youngest$category` `r youngest$award_year`). Across all categories, the estimated change in age at award is **`r round(per_decade, 1)` years per decade**, but the line only explains about **`r scales::percent(r2, accuracy = 1)`** of the variation, so there is a lot of spread around the trend.
+
+## Conclusions
+
+I learned that the number of recipients, the distribution of affiliations, and age at award tell different stories. Three findings stood out:
+
+- **Sharing and award frequency both matter.** Comparing the 2000s to the 1900s, the number of laureate records grew about **`r round(more_prizes * more_sharing, 1)` times**: roughly **`r round(more_prizes, 1)` times** because more prizes are given (Economic Sciences was added and there are fewer gap years), and **`r round(more_sharing, 1)` times** because each prize is shared by more people, especially in the sciences.
+- **"Lost" depends on how I count.** The largest raw loss is `r top_lost$country`, whereas the largest net loss is `r net_loser$country`. I distinguish birthplace and institutional affiliation rather than inferring a change in citizenship.
+- **Age varies by field and era.** The regression estimates a change of `r round(per_decade, 1)` years per decade and explains `r scales::percent(r2, accuracy = 1)` of the variability. I do not interpret this descriptive relationship as a causal effect.
+
+Limits: ages are approximate (birth year only), the country question uses the first affiliation and earliest eligible award for each person, and missing affiliations can disproportionately exclude Peace and Literature recipients, so the country comparison is not representative of all laureates. I also have not separated the prize years around the world wars, which probably affect the early decades.
+
+To take it further I would bring in the `nobelPrizes` API endpoint to check prize amounts and categories, and look at gender and the share of women laureates over time.
+
+## References
+
+- Nobel Prize Outreach. [Nobel Prize API documentation](https://nobelprize.readme.io/reference/getting-started).
+- Nobel Prize Outreach. [Laureates API v2.1](https://api.nobelprize.org/2.1/laureates).
+
+## AI Use
+
+I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial and code review and GitHub publishing.
