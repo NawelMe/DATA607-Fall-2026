@@ -7,7 +7,7 @@ I reproduced the main Chapter 2 examples from *Text Mining with R* using Jane Au
 - [Quarto source](10A_sentiment/sentiment_analysis.qmd)
 - [Chapter 2](https://www.tidytextmining.com/sentiment.html)
 - [Original code](https://github.com/juliasilge/tidy-text-mining/blob/main/02-sentiment-analysis.Rmd)
-- RPubs report: pending rendering and publication.
+- [Published report on RPubs](https://rpubs.com/NoelleMe/1483422)
 
 ## Assignment 10B — Nobel Prize API
 
@@ -24,9 +24,9 @@ I used R and the Nobel Prize Laureates API to retrieve JSON data, organize it in
 2. Open and run [setup.R](setup.R) in the R console. Review the AFINN and NRC license prompts and accept them if appropriate.
 3. Open each QMD and click **Render**. The Nobel report requires internet access on its first run and automatically creates a local JSON cache in `10B_nobel/data/pages/`. The ZIP does not include the already-downloaded API pages.
 4. In RStudio, choose **Publish → RPubs** for each rendered HTML report. Both QMD files use self-contained HTML.
-5. Copy the two individual published URLs into this README.
+5. Both published reports are linked above.
 
 - [My RPubs profile (NoelleMe)](https://rpubs.com/NoelleMe)
 - [My Week 10 GitHub folder](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/week-10)
 
-The QMD files are the submission sources. Rendered HTML and individual RPubs URLs are added after a successful render.
+The QMD files are my submission sources. Both rendered reports are available on RPubs.
