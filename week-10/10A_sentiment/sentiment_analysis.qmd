@@ -1,8 +1,7 @@
 ---
 title: "Assignment 10A: Sentiment Analysis, from Jane Austen to the State of the Union"
 author: "Noelle Messaoudi"
-date: "2026-12-01"
-date-format: "MM/DD/YYYY"
+date: 12/01/2026
 format:
   html:
     toc: true
