@@ -1,7 +1,8 @@
 ---
 title: "Assignment 10B: Four Questions About the Nobel Prizes"
 author: "Noelle Messaoudi"
-date: today
+date: "2026-12-01"
+date-format: "MM/DD/YYYY"
 format:
   html:
     toc: true
