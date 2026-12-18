@@ -13,6 +13,8 @@ execute:
   warning: false
 ---
 
+[Published report on RPubs](https://rpubs.com/NoelleMe/1483424)
+
 ## Introduction
 
 The Nobel Prize organization has a free public API that returns every laureate as JSON. I am using it to answer four questions: which prize categories have the most winners, how often a prize is shared, which countries lost the most laureates to other countries, and how old winners are when they get the prize. One of the four (the country question) needs me to compare two different fields for each person, not just count rows.
@@ -330,4 +332,4 @@ To take it further I would bring in the `nobelPrizes` API endpoint to check priz
 
 ## AI Use
 
-I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial and code review and GitHub publishing.
+I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial.
