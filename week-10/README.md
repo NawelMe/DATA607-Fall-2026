@@ -16,7 +16,7 @@ I used R and the Nobel Prize Laureates API to retrieve JSON data, organize it in
 - [Quarto source](10B_nobel/nobel_prize_api.qmd)
 - [Nobel Prize API documentation](https://nobelprize.readme.io/reference/getting-started)
 - [API endpoint](https://api.nobelprize.org/2.1/laureates)
-- RPubs report: pending rendering and publication.
+- [Published report on RPubs](https://rpubs.com/NoelleMe/1483424)
 
 ## How to run both reports
 
