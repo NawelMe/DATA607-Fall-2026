@@ -1,0 +1,142 @@
+---
+title: "Discussion 11: Analyzing LinkedIn's Job Recommender"
+author: "Noelle Messaoudi"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    theme: flatly
+---
+
+## Why I chose LinkedIn Jobs
+
+As a graduate student in data science with a background in biology, I find job recommendations especially interesting. Someone who has spent years studying biology but wants to move into data analytics might still receive recommendations for laboratory roles. Those suggestions might match the person's history without matching their next career goal.
+
+I chose [LinkedIn Jobs](https://www.linkedin.com/jobs/) rather than the general LinkedIn Feed. A job recommender has two sides: the applicant needs a relevant opportunity, and the employer needs a qualified, interested applicant. I wanted to understand how LinkedIn might serve both sides without reducing a person's career potential to their past job titles.
+
+## Scenario Design
+
+I used Bruce Temkin's three-question Scenario Design framework (Temkin, 2004). I applied it twice because the needs of job seekers and those of LinkedIn and hiring organizations overlap but are not identical.
+
+### Job seeker perspective
+
+| Scenario design question | My analysis |
+|:---|:---|
+| Who are the users? | Recent graduates, experienced professionals, career changers, and people looking for work that suits their schedule or location. |
+| What are their goals? | Find relevant jobs, understand qualifications, discover related roles, and spend less time reviewing unsuitable postings. |
+| How can we help them accomplish their goals? | Rank jobs using stated career intentions as well as prior experience. Make relevant requirements and workplace preferences visible. Let users correct recommendations, save jobs and create alerts. |
+
+For example, I would expect a biology graduate studying data science to see healthcare analytics and bioinformatics roles alongside general data analyst jobs. A recommender should not assume that a past laboratory position is the only type of work the person wants.
+
+### LinkedIn and employer perspective
+
+| Scenario design question | My analysis |
+|:---|:---|
+| Who are the users? | Recruiters, hiring managers and LinkedIn's Jobs product team. |
+| What are their goals? | Reach suitable applicants, reduce irrelevant applications, improve the likelihood of a useful response, retain members and support sustainable hiring-product revenue. |
+| How can we help them accomplish their goals? | Match candidates and jobs using relevant qualifications and career interests, learn from feedback carefully, and evaluate successful matches rather than maximizing clicks alone. |
+
+A high number of applications is not necessarily a success for an employer or for the job seeker. I would judge the system by the quality of matches, not simply by activity.
+
+## Reverse engineering the recommender
+
+### What I found in the interface
+
+I reviewed LinkedIn's public [Data Analyst jobs in New York](https://www.linkedin.com/jobs/data-analyst-jobs-new-york) page and the help documentation for its Jobs tab. The public page exposes searches for job titles or employers and locations, along with date and company filters. This is evidence of structured job attributes, not proof of personalized ranking.
+
+LinkedIn's own documentation describes job recommendations based on a person's preferences and profile. It also describes how preferences, including the desired role, skills, location and workplace arrangement, influence recommendations. The Premium experience incorporates estimates of employer responsiveness based on aggregated hiring insights. The documentation identifies profile information, search activity, job criteria and patterns among other members and recruiters as ranking signals ([LinkedIn Help, job recommendations](https://www.linkedin.com/help/linkedin/answer/a512279/)).
+
+This is a public-interface and documentation analysis. I did not access anyone's private account, collect member data, or run a controlled experiment on a personalized LinkedIn feed.
+
+### What the signals suggest
+
+| Interface feature or documented signal | What I infer |
+|:---|:---|
+| A profile with education, skills and experience is matched against job qualifications. | Content-based matching likely helps select roles with relevant attributes. |
+| Users specify desired job types and locations and update their preferences. | Explicit preferences allow the recommender to incorporate current intentions, including a change in career direction. |
+| LinkedIn uses job views, saves, searches and patterns among members. | Behavioral signals might support collaborative filtering or learned representations of similar interests. I cannot identify the exact model. |
+| Recruiter activity and targeting criteria influence recommendations. | Employer-side signals suggest a reciprocal matching problem, where interest from both parties matters. |
+
+LinkedIn's 2019 engineering article on hiring preferences describes an online-learning approach using interactions with candidates and job information. It also explains the problem of mutual interest between applicants and employers (McCann and colleagues, 2019). This is evidence of the company's historical approach, not a complete description of the system operating today.
+
+I would expect a hybrid process with several stages:
+
+1. Retrieve candidate jobs using titles, skills, career preferences and other matching signals.
+2. Rank the candidates using relevance, recent activity and potential interest from both sides.
+3. Apply eligibility, availability and quality checks, with safeguards for diversity and inappropriate repetition.
+4. Learn from feedback such as saves, applications and employer responses.
+
+I inferred this structure from the published signals and the retrieval-and-ranking framework discussed in class. LinkedIn does not disclose the full current model, feature weights or ranking rules in the sources I reviewed.
+
+## An illustrative ranking example
+
+I created a small hypothetical example to show why the balance between past experience and current career goals matters. The job seeker in this example has a biology background and is seeking a data analytics role.
+
+Each fit score ranges from 0 to 1. I compare two hypothetical scoring rules:
+
+- History-heavy score = 0.70 × profile fit + 0.20 × career-goal fit + 0.10 × workplace fit.
+- Goal-aware score = 0.30 × profile fit + 0.55 × career-goal fit + 0.15 × workplace fit.
+
+| Hypothetical role | Profile fit | Goal fit | Workplace fit | History-heavy score | Goal-aware score |
+|:---|---:|---:|---:|---:|---:|
+| Laboratory technician | 0.95 | 0.20 | 0.80 | 0.785 | 0.515 |
+| Junior data analyst | 0.65 | 0.95 | 0.90 | 0.735 | 0.853 |
+| Healthcare data analyst | 0.75 | 0.90 | 0.70 | 0.775 | 0.825 |
+| General sales associate | 0.30 | 0.40 | 0.90 | 0.380 | 0.445 |
+
+With the first rule, the laboratory job ranks highest. With the second, the junior data analyst role becomes the first recommendation, followed by healthcare analytics. Both roles are relevant to the person's stated career direction.
+
+These are invented scores and weights for a teaching example. They are not LinkedIn data, predicted probabilities, or measured improvements. The point is to illustrate a trade-off that could be evaluated with real user feedback.
+
+## My recommendations
+
+### 1. Give current career intentions more influence
+
+I would build on LinkedIn's existing preferences by letting members distinguish between their current occupation and their desired next role. A person moving from biology to data science should be offered a mix of target roles and related opportunities where their transferable skills matter.
+
+For new users, I would use a short preference form and job metadata rather than relying only on an interaction history. I would also let users pause a search topic or start a new job-search session without permanently changing their profile.
+
+### 2. Explain recommendations and allow correction
+
+A job card could show a short explanation tied to verifiable profile and posting details, for example, "Matches your R and SQL skills" or "Matches your preferred workplace arrangement." If a suggestion is unsuitable, a reason such as wrong seniority, location or occupation would provide better feedback than a simple dismissal.
+
+I would make these explanations available without requiring a Premium subscription. An explanation should help the applicant make a decision, not imply a guarantee of an interview.
+
+### 3. Reduce repetition and improve diversity
+
+I would remove duplicates, suppress expired listings, and diversify the recommended list across employers and relevant industries. I would reserve some positions for adjacent roles that meet the user's stated preferences.
+
+I would also make recommendation controls usable with screen readers and keyboards, and avoid relying on color alone to communicate relevance. An accessible explanation should be as informative as its visual counterpart.
+
+### 4. Test for unequal exposure and feedback bias
+
+Recruiter responses provide useful feedback, but they are not objective measures of someone's ability. A model trained only on historical hiring decisions risks reproducing earlier preferences and overlooking capable career changers.
+
+I would audit whether relevant opportunities are exposed fairly across groups, using lawful, consented and appropriately protected audit data rather than using sensitive traits as direct ranking features. I would review exposure and response differences alongside qualification matching, and involve people in reviewing problematic patterns.
+
+## How I would evaluate the improvements
+
+I would first compare a popularity baseline, a profile-based model and the proposed goal-aware hybrid on historical data. I would split the interactions chronologically so that future activity is not available during training. Job openings must be active at the prediction date.
+
+| Measure | What I would check |
+|:---|:---|
+| Precision@10 and Recall@10 | Whether relevant held-out jobs appear among the ten recommendations. Relevance would be based on user feedback or later meaningful actions, not simply clicks. |
+| NDCG@10 | Whether more relevant jobs appear earlier in the ranked list. |
+| Coverage and diversity | Whether eligible roles from more employers and related industries are represented. |
+| Interview or response rate | Whether applications lead to useful recruiting outcomes, when available. |
+| User feedback and accessibility | Whether applicants find recommendations helpful, understand explanations and can correct unsuitable results. |
+
+I would follow the offline comparison with a controlled A/B test, measuring application quality and user satisfaction rather than treating click-through rate as the only outcome. I would use fairness, privacy and accessibility checks as safeguards. The proposed model should not be called an improvement until it has been evaluated.
+
+## References
+
+- Temkin, B. D. (2004). *Scenario Design: A Disciplined Approach to Customer Experience*. Forrester Research. Course assignment framework.
+- Gomez, D. (2026). *DATA 607: Recommender Systems Introduction*. Course mini-lecture.
+- LinkedIn. [Job recommendations based on your preferences and profile](https://www.linkedin.com/help/linkedin/answer/a512279/).
+- LinkedIn. [How we help job seekers and hirers connect](https://www.linkedin.com/help/linkedin/answer/a7130555).
+- LinkedIn. [Data Analyst jobs in New York](https://www.linkedin.com/jobs/data-analyst-jobs-new-york).
+- McCann, B., McCann, B., & Anjum, N. (2019, February 12). [Learning hiring preferences: The AI behind LinkedIn Jobs](https://www.linkedin.com/blog/engineering/learning/learning-hiring-preferences-the-ai-behind-linkedin-jobs).
+
+## AI Use
+
+I used ChatGPT to assist with source research, organizing the analysis and drafting the report.
