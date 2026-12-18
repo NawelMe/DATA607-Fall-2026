@@ -14,6 +14,8 @@ execute:
   message: false
 ---
 
+[Published report on RPubs](https://rpubs.com/NoelleMe/1483422)
+
 ## Introduction
 
 Chapter 2 of *Text Mining with R* shows how to measure the mood of a text by matching its words against a sentiment lexicon, a list of words scored as positive or negative. In this report I first re-run the Jane Austen example from the chapter, then extend it in two ways the assignment asks for: a different corpus (two centuries of U.S. State of the Union addresses) and an extra lexicon (Jockers-Rinker). I wanted to see how the results change when I use a different corpus and sentiment dictionary.
@@ -372,4 +374,4 @@ To take this further I would try a negation-aware method (bigrams like "not good
 
 ## AI Use
 
-I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial and code review and GitHub publishing.
+I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial.
