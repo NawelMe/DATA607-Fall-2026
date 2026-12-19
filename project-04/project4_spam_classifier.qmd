@@ -13,17 +13,17 @@ execute:
   warning: false
 ---
 
-[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483781) | [GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/project-04)
+[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483781)
 
-## Introduction
-
-For this project I built a spam filter in R using the [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/), which contains emails labeled as spam or ham (not spam). I trained a classifier on labeled messages and tested it on unseen emails. My question is whether a filter that works well on familiar email types will still work on harder or different email collections.
+[GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/project-04)
 
 ## Video Presentation
 
 {{< video https://youtu.be/J_q1sDTK20w >}}
 
-[Watch on YouTube](https://youtu.be/J_q1sDTK20w)
+## Introduction
+
+For this project I built a spam filter in R using the [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/), which contains emails labeled as spam or ham (not spam). I trained a classifier on labeled messages and tested it on unseen emails. My question is whether a filter that works well on familiar email types will still work on harder or different email collections.
 
 ## Approach
 
