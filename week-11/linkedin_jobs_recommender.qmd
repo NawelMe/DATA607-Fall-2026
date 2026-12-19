@@ -8,6 +8,8 @@ format:
     theme: flatly
 ---
 
+[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483698)
+
 ## Why I chose LinkedIn Jobs
 
 As a graduate student in data science with a background in biology, I find job recommendations especially interesting. Someone who has spent years studying biology but wants to move into data analytics might still receive recommendations for laboratory roles. Those suggestions might match the person's history without matching their next career goal.
