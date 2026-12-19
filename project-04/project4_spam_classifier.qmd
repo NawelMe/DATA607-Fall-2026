@@ -440,8 +440,4 @@ If I had more time I would add a few simple features beyond word counts (the sha
 
 Anthropic. (2026). *Claude Sonnet 5.5* [Large language model]. https://claude.ai. Accessed October 30, 2026.
 
-I used Claude to help plan the experiment, draft the R code and the write-up, and to check my results by re-implementing the same classifier separately in Python and comparing the numbers.
-
-OpenAI. (2026). *ChatGPT* [Large language model]. https://chatgpt.com/. Accessed December 19, 2026.
-
-I also used ChatGPT to review the assignment alignment, correct wording and reproducibility issues, and independently cross-check the classifier results in Python. I used it to prepare my presentation notes.
+I used Claude to help plan the experiment and to check my results by re-implementing the same classifier separately in Python and comparing the numbers.
