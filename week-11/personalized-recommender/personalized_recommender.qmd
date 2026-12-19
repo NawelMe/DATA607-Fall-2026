@@ -1,0 +1,296 @@
+---
+title: "Build a Personalized Recommendation System"
+author: "Noelle Messaoudi"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    theme: flatly
+execute:
+  echo: true
+  message: false
+  warning: false
+---
+
+[GitHub source notebook](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-11/personalized-recommender/personalized_recommender.qmd)
+
+# Introduction
+
+In [Assignment 3A](https://rpubs.com/NoelleMe/1461068), I used a Global Baseline Estimate (GBE) to predict missing movie ratings. Although that model adjusts for how generous a rater is, it uses the same item popularity effect for everyone. This time, I use **user-to-user collaborative filtering** to account for similarities in rating preferences and compare it with my previous approach.
+
+My output is a predicted rating on the original 1–5 scale and a ranked list of up to three unrated titles per rater. I implement the model from scratch in R and evaluate it on known ratings that are temporarily hidden from the model.
+
+# 1. Data and preparation
+
+I reuse both datasets from my [Week 3A source report](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-03/week3_gbe.qmd). The main dataset is the course's table of 16 movie critics and six films. The second dataset is my Week 2 representative sample, constructed from publicly available aggregate ratings rather than a survey of five real people. I keep them separate because they represent different titles and different kinds of evidence. I do not treat either as a new survey I conducted.
+
+I load the original CSVs from GitHub. For reproducibility, I also include exact snapshots of the ratings within this notebook, so it can render without downloading an additional file if GitHub is unavailable. Missing ratings remain `NA` rather than zero because I do not know what the person would have rated that item.
+
+```{r load-data}
+base_url <- paste0("https://raw.githubusercontent.com/",
+                   "NawelMe/DATA607-Fall-2026/main/week-03/")
+
+course_csv <- "Critic,CaptainAmerica,Deadpool,Frozen,JungleBook,PitchPerfect2,StarWarsForce
+Burton,,,,4,,4
+Charley,4,5,4,3,2,3
+Dan,,5,,,,5
+Dieudonne,5,4,,,,5
+Matt,4,,2,,2,5
+Mauricio,4,,3,3,4,
+Max,4,4,4,2,2,4
+Nathan,,,,,,4
+Param,4,4,1,,,5
+Parshu,4,3,5,5,2,3
+Prashanth,5,5,5,5,,4
+Shipra,,,4,5,,3
+Sreejaya,5,5,5,4,4,5
+Steve,4,,,,,4
+Vuthy,4,5,3,3,3,
+Xingjia,,,5,5,,"
+
+sample_csv <- "Sample,Lolita,TheAlchemist,Perfume,GreysAnatomy,TheLittlePrince,Titanic
+Sample 1,5,5,5,5,5,5
+Sample 2,4,4,4,4,5,4
+Sample 3,4,4,4,4,5,4
+Sample 4,3,3,4,3,4,N/A
+Sample 5,3,N/A,3,3,3,3"
+
+load_ratings <- function(file, snapshot) {
+  old <- options(timeout = 15)
+  on.exit(options(old))
+  parse_csv <- function(...) {
+    read.csv(..., row.names = 1, check.names = FALSE,
+             na.strings = c("", "NA", "N/A", "?"))
+  }
+  frozen <- as.matrix(parse_csv(text = snapshot))
+  live <- tryCatch(suppressWarnings(as.matrix(parse_csv(
+    file = paste0(base_url, file)))), error = function(e) NULL)
+  # Keep the original assignment's data if the remote file changes.
+  if (is.null(live) || !isTRUE(all.equal(live, frozen))) {
+    live <- frozen
+  }
+  storage.mode(live) <- "double"
+  stopifnot(all(is.na(live) | live %in% 1:5))
+  live
+}
+
+movies <- load_ratings("movie_ratings.csv", course_csv)
+sample_ratings <- load_ratings("week2_public_sample.csv", sample_csv)
+
+stopifnot(identical(dim(movies), c(16L, 6L)),
+          sum(!is.na(movies)) == 61, sum(movies, na.rm = TRUE) == 240,
+          identical(dim(sample_ratings), c(5L, 6L)),
+          sum(!is.na(sample_ratings)) == 28)
+
+summarize_data <- function(x, label) {
+  data.frame(Dataset = label, Raters = nrow(x), Items = ncol(x),
+             Observed = sum(!is.na(x)), Missing = sum(is.na(x)),
+             `Missing (%)` = 100 * mean(is.na(x)), check.names = FALSE)
+}
+knitr::kable(rbind(summarize_data(movies, "Course movie ratings"),
+                   summarize_data(sample_ratings, "Week 2 sample")),
+             digits = 1)
+knitr::kable(movies, caption = "Original course rating matrix")
+```
+
+There are 61 known ratings and 35 missing ratings in the course data, compared with 28 known and two missing in my Week 2 sample. The small number of common ratings in the first dataset is one reason to be cautious about similarity estimates.
+
+# 2. Model: User-to-user collaborative filtering
+
+The idea is to find other raters whose preferences resemble those of the target rater. I subtract each user's average rating from their observed ratings so that generous and strict raters can still have similar preferences. I then compute cosine similarity between these centered ratings using only items that both users have rated.
+
+For users $u$ and $v$, let $I_{uv}$ be their co-rated items and let $\bar r_u$ denote the average of user $u$'s available training ratings. I use the following similarity:
+
+$$
+s_{uv}=\frac{\sum_{j\in I_{uv}}(r_{uj}-\bar r_u)(r_{vj}-\bar r_v)}{\sqrt{\sum_{j\in I_{uv}}(r_{uj}-\bar r_u)^2}\sqrt{\sum_{j\in I_{uv}}(r_{vj}-\bar r_v)^2}}\frac{|I_{uv}|}{|I_{uv}|+2}.
+$$
+
+I require at least two common ratings and ignore similarities with zero denominator. The last factor shrinks similarity estimates when overlap is small. I use up to three positively similar neighbors who actually rated the target item, with no tuning on the test ratings. For ties I use the original row order. Given the selected neighbors $N_{ui}$, the predicted rating is
+
+$$
+\hat r_{ui}=\bar r_u+\frac{\sum_{v\in N_{ui}}s_{uv}(r_{vi}-\bar r_v)}{\sum_{v\in N_{ui}}s_{uv}}.
+$$
+
+If no useful neighbor is available, I fall back to my earlier GBE formula, $\bar r_u+\bar r_i-\mu$, where $\mu$ is the overall mean and $\bar r_i$ is the item average. For an entirely unknown user or item, I substitute the training global mean for the unavailable average. I cap every displayed prediction at 1 and 5 but rank items by the uncapped score to distinguish predictions that reach the same cap.
+
+```{r model}
+fit_model <- function(x, min_overlap = 2, shrinkage = 2) {
+  mu <- mean(x, na.rm = TRUE)
+  user_mean <- rowMeans(x, na.rm = TRUE)
+  item_mean <- colMeans(x, na.rm = TRUE)
+  user_mean[is.nan(user_mean)] <- mu
+  item_mean[is.nan(item_mean)] <- mu
+  sim <- matrix(0, nrow(x), nrow(x),
+                dimnames = list(rownames(x), rownames(x)))
+  if (nrow(x) >= 2) {
+    for (u in seq_len(nrow(x) - 1L)) {
+      for (v in seq.int(u + 1L, nrow(x))) {
+        common <- !is.na(x[u, ]) & !is.na(x[v, ])
+        n <- sum(common)
+        if (n < min_overlap) next
+        a <- x[u, common] - user_mean[u]
+        b <- x[v, common] - user_mean[v]
+        denom <- sqrt(sum(a^2) * sum(b^2))
+        if (denom > 0) {
+          sim[u, v] <- sim[v, u] <- sum(a * b) / denom *
+            n / (n + shrinkage)
+        }
+      }
+    }
+  }
+  list(ratings = x, mu = mu, user_mean = user_mean,
+       item_mean = item_mean, sim = sim)
+}
+
+clip <- function(x) pmin(5, pmax(1, x))
+
+predict_rating <- function(model, u, i, k = 3) {
+  baseline <- model$user_mean[u] + model$item_mean[i] - model$mu
+  w <- model$sim[u, ]
+  neighbors <- which(w > 0 & !is.na(model$ratings[, i]))
+  neighbors <- head(neighbors[order(-w[neighbors], neighbors)], k)
+  raw <- baseline
+  if (length(neighbors) > 0) {
+    deviations <- model$ratings[neighbors, i] - model$user_mean[neighbors]
+    raw <- model$user_mean[u] +
+      sum(w[neighbors] * deviations) / sum(w[neighbors])
+  }
+  data.frame(GBE = unname(clip(baseline)),
+             CF = unname(clip(raw)), Raw = unname(raw),
+             Neighbors = length(neighbors),
+             Method = if (length(neighbors)) "Collaborative filtering" else "GBE fallback")
+}
+
+full_model <- fit_model(movies)
+# Validate the original Week 3A baseline calculation before clipping.
+u <- match("Param", rownames(movies))
+i <- match("PitchPerfect2", colnames(movies))
+stopifnot(isTRUE(all.equal(full_model$user_mean[u] +
+                          full_model$item_mean[i] - full_model$mu,
+                          2.2798594847775178, check.attributes = FALSE)))
+stopifnot(isTRUE(all.equal(full_model$sim, t(full_model$sim))),
+          all(diag(full_model$sim) == 0),
+          all(abs(full_model$sim) <= 1))
+knitr::kable(round(full_model$sim[1:6, 1:6], 2),
+             caption = "Example of the user similarity matrix")
+```
+
+# 3. Personalized recommendation output
+
+I fit the model on all the observed data for this section only, then predict missing ratings. I never recommend an item the rater has already rated. A person with fewer than three unrated items receives only the available titles; raters with no missing ratings receive no new recommendation.
+
+```{r recommendations}
+recommend <- function(x, top_n = 3) {
+  model <- fit_model(x)
+  result <- lapply(seq_len(nrow(x)), function(u) {
+    unseen <- which(is.na(x[u, ]))
+    if (!length(unseen)) return(NULL)
+    candidates <- do.call(rbind, lapply(unseen, function(i) {
+      cbind(data.frame(User = rownames(x)[u], Item = colnames(x)[i]),
+            predict_rating(model, u, i))
+    }))
+    candidates <- head(candidates[order(-candidates$Raw, candidates$Item), ], top_n)
+    candidates$Rank <- seq_len(nrow(candidates))
+    candidates[, c("User", "Rank", "Item", "CF", "GBE", "Neighbors", "Method")]
+  })
+  do.call(rbind, result)
+}
+
+movie_rec <- recommend(movies)
+sample_rec <- recommend(sample_ratings)
+stopifnot(all(movie_rec$CF >= 1 & movie_rec$CF <= 5),
+          all(is.na(movies[cbind(match(movie_rec$User, rownames(movies)),
+                                 match(movie_rec$Item, colnames(movies)))])),
+          all(table(movie_rec$User) <= 3))
+knitr::kable(movie_rec, digits = 2, caption = "Up to three recommendations per movie critic")
+knitr::kable(sample_rec, digits = 2, caption = "Recommendations for the Week 2 constructed sample")
+```
+
+For Param, the model recommends PitchPerfect2 first (about 2.98) and JungleBook second (about 2.95). The prior baseline scored PitchPerfect2 at about 2.28. Matt and Mauricio receive different leading titles, which shows how the model can use individual tastes rather than only the overall item ranking. A high position does not guarantee that the user will like an item; Param's predicted ratings are both relatively modest.
+
+The Week 2 sample contains only two missing ratings. The model predicts Titanic at about 3.23 for Sample 4 using two neighbors, and uses the baseline for Sample 5's missing rating of TheAlchemist. These are demonstrations of the algorithm, not evidence of real user preferences.
+
+# 4. Evaluation: Leave-one-rating-out cross-validation
+
+Because the datasets are small, I use leave-one-rating-out cross-validation instead of a single random split. Each observed rating is hidden once. For every fold, I rebuild the user averages, item averages, global mean and similarities strictly from the remaining ratings. I then predict the hidden rating with both models and compare those predictions with the actual score. The baseline and collaborative model use the same folds and the same clipping rule, preventing leakage and making the comparison fair.
+
+I report mean absolute error (MAE), root mean squared error (RMSE) and neighbor coverage. MAE is the average absolute error in rating points; RMSE puts more weight on large mistakes. Lower values are better. Coverage tells me how often the personalized prediction could use a neighbor rather than fall back to the baseline. I evaluate rating prediction accuracy, not top-N ranking accuracy, because the missing ratings have no known relevance labels.
+
+```{r evaluation}
+evaluate <- function(x) {
+  observed <- which(!is.na(x), arr.ind = TRUE)
+  folds <- lapply(seq_len(nrow(observed)), function(j) {
+    u <- observed[j, 1]; i <- observed[j, 2]
+    training <- x
+    training[u, i] <- NA_real_
+    stopifnot(is.na(training[u, i]))
+    prediction <- predict_rating(fit_model(training), u, i)
+    cbind(data.frame(User = rownames(x)[u], Item = colnames(x)[i],
+                     Actual = x[u, i]), prediction)
+  })
+  do.call(rbind, folds)
+}
+
+metrics <- function(result, dataset) {
+  data.frame(Dataset = dataset, Model = c("GBE", "User-user CF + fallback"),
+             N = nrow(result),
+             RMSE = c(sqrt(mean((result$GBE - result$Actual)^2)),
+                      sqrt(mean((result$CF - result$Actual)^2))),
+             MAE = c(mean(abs(result$GBE - result$Actual)),
+                     mean(abs(result$CF - result$Actual))))
+}
+
+movie_test <- evaluate(movies)
+sample_test <- evaluate(sample_ratings)
+stopifnot(nrow(movie_test) == 61, nrow(sample_test) == 28,
+          all(is.finite(movie_test$CF)), all(is.finite(sample_test$CF)))
+results <- rbind(metrics(movie_test, "Course movies"),
+                 metrics(sample_test, "Week 2 sample"))
+knitr::kable(results, digits = 3)
+
+coverage <- function(result, dataset) {
+  n <- sum(result$Neighbors > 0)
+  data.frame(Dataset = dataset, Tests = nrow(result),
+             `Neighbor predictions` = n, `Fallback predictions` = nrow(result) - n,
+             `Neighbor coverage (%)` = 100 * n / nrow(result), check.names = FALSE)
+}
+knitr::kable(rbind(coverage(movie_test, "Course movies"),
+                   coverage(sample_test, "Week 2 sample")), digits = 1)
+knitr::kable(head(movie_test[, c("User", "Item", "Actual", "GBE", "CF", "Method")], 10),
+             digits = 2, caption = "First ten held-out predictions")
+```
+
+```{r error-chart, fig-width=8, fig-height=4, fig-alt="Grouped bar chart comparing baseline and collaborative filtering RMSE on the course and Week 2 datasets. Lower is better."}
+rmse <- matrix(results$RMSE, nrow = 2,
+               dimnames = list(c("GBE", "User-user CF"),
+                               c("Course movies", "Week 2 sample")))
+positions <- barplot(rmse, beside = TRUE, col = c("grey75", "#243C65"),
+                     border = "black", ylim = c(0, max(rmse) * 1.35),
+                     ylab = "RMSE (rating points)",
+                     legend.text = rownames(rmse),
+                     args.legend = list(x = "topright", bty = "n"))
+text(positions, rmse, labels = sprintf("%.3f", rmse), pos = 3, cex = .9)
+```
+
+# 5. Results and limitations
+
+For the course movie data, the GBE has an RMSE of about 1.003 and MAE of 0.736. Collaborative filtering with the fallback reduces them to about 0.922 and 0.673, respectively. This is roughly an 8% reduction in RMSE. The model uses neighbors for 48 of 61 held-out ratings (78.7%); the other 13 require the baseline. I interpret this as a modest improvement on this dataset, not proof that collaborative filtering will always outperform the baseline.
+
+For the Week 2 sample, RMSE decreases from about 0.390 to 0.371, and MAE from 0.306 to 0.277. Only 14 of 28 predictions use neighbors. Several constructed raters give nearly constant ratings, making meaningful similarities difficult to estimate. These seemingly small errors should not be generalized to actual survey respondents, because the data were constructed from aggregate scores.
+
+The datasets are small, and I have no timestamps or feedback on whether recommendations were accepted. I selected the overlap, shrinkage and neighborhood size in advance for this demonstration rather than optimizing them against the held-out scores. With a larger survey of real users, I would tune these settings using a separate validation set, reserve a final test set, and evaluate ranking with metrics such as Precision@K and Recall@K using known relevant items.
+
+# Conclusion
+
+I extended the previous Global Baseline Estimate by implementing a personalized user-to-user collaborative filtering model. I generated ranked recommendations for unrated titles, evaluated predictions using leave-one-rating-out cross-validation, and compared errors against the same baseline under identical conditions. The personalized model improved rating prediction errors on both datasets in this example, while the fallback remained important when the rating history was too limited. If I were to develop this further, I would prioritize collecting more genuine user feedback before claiming that the model makes better real-world recommendations.
+
+# References
+
+- [Assignment 3A: Global Baseline Estimate Recommender](https://rpubs.com/NoelleMe/1461068), my previous coursework, September 2026.
+- [Original Week 3 course movie ratings](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-03/movie_ratings.csv).
+- [Original Week 2 constructed rating sample](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-03/week2_public_sample.csv).
+- [Week 2A data source disclosure and SQL/R analysis](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-02/week2a_movie_ratings/week2a.Rmd).
+
+# AI Use
+
+I used ChatGPT to help implement the model, verify the calculations independently, and draft the report.
