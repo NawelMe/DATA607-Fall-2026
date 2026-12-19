@@ -141,4 +141,4 @@ I would follow the offline comparison with a controlled A/B test, measuring appl
 
 ## AI Use
 
-I used ChatGPT to assist with source research, organizing the analysis and drafting the report.
+I used ChatGPT to assist with source research.
