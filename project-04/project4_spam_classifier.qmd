@@ -1,7 +1,7 @@
 ---
 title: "Project 4: Classifying Spam and Ham Emails"
 author: "Noelle Messaoudi"
-date: today
+date: 12/01/2026
 format:
   html:
     toc: true
