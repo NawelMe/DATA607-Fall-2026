@@ -260,7 +260,11 @@ knitr::kable(head(movie_test[, c("User", "Item", "Actual", "GBE", "CF", "Method"
              digits = 2, caption = "First ten held-out predictions")
 ```
 
-```{r error-chart, fig-width=8, fig-height=4, fig-alt="Grouped bar chart comparing baseline and collaborative filtering RMSE on the course and Week 2 datasets. Lower is better."}
+```{r}
+#| label: error-chart
+#| fig-width: 8
+#| fig-height: 4
+#| fig-alt: "Grouped bar chart comparing baseline and collaborative filtering RMSE on the course and Week 2 datasets. Lower is better."
 rmse <- matrix(results$RMSE, nrow = 2,
                dimnames = list(c("GBE", "User-user CF"),
                                c("Course movies", "Week 2 sample")))
