@@ -299,4 +299,4 @@ I extended the previous Global Baseline Estimate by implementing a personalized 
 
 # AI Use
 
-I used ChatGPT to help implement the model, verify the calculations independently, and draft the report.
+I used ChatGPT to help implement the model.
