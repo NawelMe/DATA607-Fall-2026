@@ -1,0 +1,447 @@
+---
+title: "Project 4: Classifying Spam and Ham Emails"
+author: "Noelle Messaoudi"
+date: today
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+    theme: flatly
+execute:
+  echo: true
+  warning: false
+---
+
+[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483781) | [GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/project-04)
+
+## Introduction
+
+For this project I built a spam filter in R using the [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/), which contains emails labeled as spam or ham (not spam). I trained a classifier on labeled messages and tested it on unseen emails. My question is whether a filter that works well on familiar email types will still work on harder or different email collections.
+
+## Approach
+
+First I will download four sets of emails from the public SpamAssassin corpus, two from 2003 that I will use for training and testing, and two more (some tricky ham and a batch of spam in the March 2005 archive) that I will keep aside as a test on separate collections. Then I will read each email into R, split it into its subject and body, and break the text into words. I will hold back every fifth email from the 2003 sets as a test set and train a Naive Bayes classifier on the rest, using nothing but word counts. After that I will measure how well it does on the held-out emails and on the separate-collection emails, using accuracy, precision, recall, and F1. Finally I will look at which words the model leans on most, try a second version with the HTML tags stripped out, and write up what I think the results mean.
+
+## Data source
+
+The SpamAssassin public corpus, a collection of real emails that people labeled by hand: <https://spamassassin.apache.org/old/publiccorpus/>. I am using four of its files:
+
+| Set | File | Label | What it is |
+|---|---|---|---|
+| `easy_ham` | `20030228_easy_ham.tar.bz2` | ham | 2,500 ordinary non-spam emails (2003) |
+| `spam` | `20030228_spam.tar.bz2` | spam | 500 spam emails (2003) |
+| `hard_ham` | `20030228_hard_ham.tar.bz2` | ham | 250 non-spam emails that look a lot like spam (2003) |
+| `spam_2` | `20050311_spam_2.tar.bz2` | spam | 1,396 spam emails in the corrected March 2005 archive |
+
+The first two archives supply the training and held-out test data. The last two are a separate-collection test within the same public corpus, not a truly independent email provider. The archive dates indicate when the sets were assembled or revised, not necessarily when the messages were sent. The [corpus documentation](https://spamassassin.apache.org/old/publiccorpus/readme.html) records that one mislabeled message was removed from the March 2005 spam archive. The report downloads the data into a local `corpus/` folder, excluded from Git by the supplied `.gitignore`. I process the emails as plain text only; I do not send them or open their attachments or links.
+
+## Data structure before tidying
+
+Each email is its own plain text file: a block of headers (who sent it, the route it took, the subject, and so on), then a blank line, then the message body. Nothing about that is a table, so most of the tidying work is turning thousands of text files into one row per email and one row per word.
+
+```{r setup}
+library(tidyverse)
+
+stopifnot(packageVersion("dplyr") >= "1.1.4")
+options(timeout = max(120, getOption("timeout")))
+
+base_url <- "https://spamassassin.apache.org/old/publiccorpus/"
+
+files <- tribble(
+  ~set,       ~archive,                    ~folder,    ~class,
+  "easy_ham", "20030228_easy_ham.tar.bz2", "easy_ham", "ham",
+  "spam",     "20030228_spam.tar.bz2",     "spam",     "spam",
+  "hard_ham", "20030228_hard_ham.tar.bz2", "hard_ham", "ham",
+  "spam_2",   "20050311_spam_2.tar.bz2",   "spam_2",   "spam"
+)
+
+corpus_dir <- "corpus"
+dir.create(corpus_dir, showWarnings = FALSE)
+
+for (i in seq_len(nrow(files))) {
+  archive_path <- file.path(corpus_dir, files$archive[i])
+  if (!file.exists(archive_path)) {
+    temp_archive <- paste0(archive_path, ".part")
+    status <- download.file(paste0(base_url, files$archive[i]), temp_archive,
+                            mode = "wb", quiet = TRUE)
+    stopifnot(status == 0, file.rename(temp_archive, archive_path))
+  }
+  # Extract only the requested archive. Stop if extraction fails.
+  status <- untar(archive_path, exdir = corpus_dir)
+  stopifnot(status == 0)
+}
+
+list.files(corpus_dir)
+```
+
+```{r read}
+# Read every email in one folder. The 'cmds' file in each folder is an index,
+# not an email, so I skip it.
+read_email_files <- function(set, folder, class) {
+  paths <- list.files(file.path(corpus_dir, folder), full.names = TRUE)
+  paths <- paths[!file.info(paths)$isdir &
+                   str_detect(basename(paths), "^[0-9]+[.][[:xdigit:]]{32}$")]
+
+  tibble(set = set, class = class, file = basename(paths), path = paths) |>
+    arrange(file) |>
+    mutate(raw = map_chr(path, \(p) read_file(p, locale = locale(encoding = "latin1"))))
+}
+
+emails_raw <- files |>
+  select(set, folder, class) |>
+  pmap(read_email_files) |>
+  bind_rows()
+
+emails_raw |>
+  count(set, class, name = "emails") |>
+  knitr::kable()
+```
+
+I read the files as `latin1` on purpose. Some old emails contain bytes that are not valid UTF-8, and Latin-1 can represent every byte value. This avoids common encoding problems with old email files, although some characters may not display as originally intended.
+
+Here is a simplified, fictional example of the raw structure. I use a fictional example rather than displaying real email addresses or potentially unsafe links.
+
+```text
+From: sender@example.com
+Subject: Example message
+
+This is the message body.
+```
+
+## Transformation steps
+
+### 1. Split each email into subject and body
+
+```{r split}
+emails <- emails_raw |>
+  mutate(
+    parts   = str_split_fixed(raw, "\r?\n\r?\n", n = 2),   # split at the FIRST blank line only
+    header  = parts[, 1],
+    body    = parts[, 2],
+    subject = replace_na(str_match(header, "(?im)^Subject:[ \t]*(.*)$")[, 2], "")
+  ) |>
+  select(set, class, file, subject, body)
+
+expected <- c(easy_ham = 2500L, spam = 500L, hard_ham = 250L, spam_2 = 1396L)
+observed <- table(emails$set)
+stopifnot(setequal(names(observed), names(expected)),
+          all(as.integer(observed[names(expected)]) == expected),
+          !anyDuplicated(emails[c("set", "file")]))
+```
+
+I am using only the subject and the body, not the other headers. The headers contain things like server names and mailing list tags, which can give away where an email came from without saying anything about whether it is spam. I will come back to that in the conclusions.
+
+### 2. Decide which emails are for training and which for testing
+
+Every fifth email in the two 2003 sets (`easy_ham` and `spam`) goes to the test set, and the rest are for training. I use a fixed rule like this instead of random sampling so the split is exactly the same every time the report runs. The other two sets never touch training.
+
+```{r splitset}
+emails <- emails |>
+  mutate(
+    split = case_when(
+      set %in% c("easy_ham", "spam") & row_number() %% 5 == 0 ~ "test",
+      set %in% c("easy_ham", "spam")                          ~ "train",
+      TRUE                                                    ~ "other_source"
+    ),
+    .by = set
+  )
+
+emails |> count(split, class) |> knitr::kable()
+
+stopifnot(sum(emails$split == "train") == 2400,
+          sum(emails$split == "test") == 600,
+          sum(emails$split == "other_source") == 1646)
+```
+
+### 3. Turn each email into word counts
+
+A word here is any run of three or more ASCII letters, in lowercase. I count how many times each word appears in each email. That is all the classifier gets to see.
+
+```{r tokenize}
+tokenize <- function(df, strip_html) {
+  df |>
+    mutate(
+      text = if (strip_html) str_replace_all(body, "<[^>]*>", " ") else body,
+      text = str_to_lower(paste(subject, text)),
+      word = str_extract_all(text, "[a-z]{3,}")
+    ) |>
+    select(set, class, split, file, word) |>
+    unnest(word) |>
+    count(set, class, split, file, word, name = "n")
+}
+```
+
+`str_extract_all()` gives each email a list of its words, and `unnest()` turns that into one row per word. `count()` then collapses repeats into a number. The `strip_html` switch is for the second version of the experiment, where I delete anything that looks like an HTML tag (`<...>`) before counting words.
+
+## Analytical methods
+
+### The classifier: Naive Bayes
+
+Naive Bayes asks: given the words in this email, is it more likely to have come from the spam pile or the ham pile? It works like this:
+
+1. From the training emails, work out how common each word is among spam and among ham.
+2. For a new email, start with how common spam is overall, then for every word in the email, add up how much more (or less) likely that word is in spam than in ham.
+3. Whichever class gets the higher total wins.
+
+It is called "naive" because it pretends words are independent of each other, which is obviously not true of real language. It still works surprisingly well on text.
+
+Two details I had to choose:
+
+- **Vocabulary:** only words that show up at least 10 times in the training emails. Rarer words are too noisy to learn anything from.
+- **Smoothing:** I add 1 to every word count, so a word that only ever appeared in ham does not get a probability of exactly zero for spam (which would make one word veto everything).
+
+I wrote the model out by hand with dplyr instead of using a package, so every step is visible.
+
+```{r model}
+run_experiment <- function(strip_html) {
+  counts <- tokenize(emails, strip_html)
+  train  <- counts |> filter(split == "train")
+
+  # vocabulary: words used 10+ times in training
+  vocab <- train |>
+    summarise(total = sum(n), .by = word) |>
+    filter(total >= 10) |>
+    pull(word)
+
+  # how often each vocabulary word appears in each class.
+  # complete() adds the zero counts (a word that never appears in one class)
+  class_counts <- train |>
+    filter(word %in% vocab) |>
+    summarise(n = sum(n), .by = c(class, word)) |>
+    complete(class, word, fill = list(n = 0))
+
+  V <- length(vocab)
+
+  # log probability of each word given each class, with add-one smoothing
+  logp <- class_counts |>
+    mutate(total = sum(n), .by = class) |>
+    mutate(logp = log((n + 1) / (total + V))) |>
+    select(model_class = class, word, logp)
+
+  # log prior: how common each class is among the training emails
+  priors <- emails |>
+    filter(split == "train") |>
+    count(class) |>
+    mutate(prior = log(n / sum(n))) |>
+    select(model_class = class, prior)
+
+  # score every email that isn't training data
+  docs <- emails |> filter(split != "train") |> select(set, split, file, class)
+
+  scores <- counts |>
+    filter(split != "train") |>
+    inner_join(logp, by = "word", relationship = "many-to-many") |>
+    summarise(s = sum(n * logp), .by = c(set, file, model_class))
+
+  predictions <- docs |>
+    cross_join(priors) |>
+    left_join(scores, by = c("set", "file", "model_class")) |>
+    mutate(score = prior + coalesce(s, 0)) |>
+    select(set, split, file, class, model_class, score) |>
+    pivot_wider(names_from = model_class, values_from = score) |>
+    mutate(predicted = if_else(spam > ham, "spam", "ham"))
+
+  stopifnot(nrow(predictions) == nrow(docs), !anyNA(predictions$predicted))
+  list(vocab_size = V, logp = logp, predictions = predictions)
+}
+
+raw_run   <- run_experiment(strip_html = FALSE)
+strip_run <- run_experiment(strip_html = TRUE)
+
+raw_run$vocab_size
+```
+
+An email that contains none of the vocabulary words just gets the prior, so it is called whichever class is more common in training (ham).
+
+### How I will judge it
+
+I will use the same measures as in Week 2B, with **spam as the thing we are looking for**:
+
+- **Accuracy:** the share of emails labeled correctly.
+- **Precision:** of the emails called spam, how many really were.
+- **Recall:** of the real spam, how many did it catch.
+- **F1:** one number that balances precision and recall.
+- **Majority-class baseline:** the accuracy of always guessing the most common class in the evaluation set. This is a descriptive benchmark, not a trained model. It lets me see why accuracy alone can be misleading when one class is much larger.
+
+```{r metrics-fn}
+safe_divide <- function(a, b) if (b == 0) NA_real_ else a / b
+
+evaluate <- function(pred) {
+  tp <- sum(pred$class == "spam" & pred$predicted == "spam")
+  fp <- sum(pred$class == "ham"  & pred$predicted == "spam")
+  tn <- sum(pred$class == "ham"  & pred$predicted == "ham")
+  fn <- sum(pred$class == "spam" & pred$predicted == "ham")
+
+  tibble(
+    emails    = nrow(pred),
+    caught    = tp, false_alarms = fp, missed = fn, correct_ham = tn,
+    accuracy  = (tp + tn) / nrow(pred),
+    precision = safe_divide(tp, tp + fp),
+    recall    = safe_divide(tp, tp + fn),
+    f1        = safe_divide(2 * tp, 2 * tp + fp + fn),
+    baseline  = max(sum(pred$class == "spam"), sum(pred$class == "ham")) / nrow(pred)
+  )
+}
+```
+
+## Results
+
+### Test 1: emails from the same collection (held out)
+
+These are the 600 emails (every fifth one from `easy_ham` and `spam`) that the model never saw during training. The split is deterministic rather than random, so it could reflect patterns in file order.
+
+```{r held-out}
+held_out <- bind_rows(
+  `Words as they are`   = evaluate(filter(raw_run$predictions,   split == "test")),
+  `HTML tags removed`   = evaluate(filter(strip_run$predictions, split == "test")),
+  .id = "version"
+)
+
+held_out |>
+  mutate(across(c(accuracy, precision, recall, f1, baseline), \(x) round(x, 3))) |>
+  rename(Version = version, Emails = emails, `Spam caught` = caught,
+         `False alarms` = false_alarms, `Spam missed` = missed, `Ham correctly identified` = correct_ham, Accuracy = accuracy,
+         Precision = precision, Recall = recall, F1 = f1, `Always-guess-ham baseline` = baseline) |>
+  knitr::kable()
+```
+
+### Test 2: emails from separate collections
+
+Now the part I care about: the separate archive test. The spam_2 archive was revised in 2005, while hard ham was deliberately selected because it resembles spam. These are different collections from those used for training, although all belong to the same public corpus.
+
+```{r other-source}
+other_summary <- bind_rows(
+  `Words as they are` = raw_run$predictions   |> filter(split == "other_source"),
+  `HTML tags removed` = strip_run$predictions |> filter(split == "other_source"),
+  .id = "version"
+) |>
+  summarise(
+    emails        = n(),
+    flagged_spam  = sum(predicted == "spam"),
+    share_flagged = mean(predicted == "spam"),
+    .by = c(version, set)
+  )
+
+other_summary |>
+  mutate(share_flagged = scales::percent(share_flagged, accuracy = 0.1)) |>
+  rename(Version = version, Set = set, Emails = emails,
+         `Called spam` = flagged_spam, `Share called spam` = share_flagged) |>
+  knitr::kable()
+```
+
+For `hard_ham` (all real ham), the share called spam should be close to 0%, and every one of them is a false alarm. For `spam_2` (all spam), it should be close to 100%, since that is the share of spam caught.
+
+```{r other-combined}
+other_all <- bind_rows(
+  `Words as they are` = evaluate(filter(raw_run$predictions,   split == "other_source")),
+  `HTML tags removed` = evaluate(filter(strip_run$predictions, split == "other_source")),
+  .id = "version"
+)
+
+other_all |>
+  mutate(across(c(accuracy, precision, recall, f1, baseline), \(x) round(x, 3))) |>
+  rename(Version = version, Emails = emails, `Spam caught` = caught,
+         `False alarms` = false_alarms, `Spam missed` = missed, `Ham correctly identified` = correct_ham, Accuracy = accuracy,
+         Precision = precision, Recall = recall, F1 = f1, `Always-guess-spam baseline` = baseline) |>
+  knitr::kable()
+```
+
+```{r compare-plot, fig.height=5, fig.width=9}
+group_rates <- bind_rows(
+  `Words as they are` = raw_run$predictions,
+  `HTML tags removed` = strip_run$predictions,
+  .id = "version"
+) |>
+  mutate(group = case_when(
+    split == "test" & class == "ham"  ~ "Held-out ham (2003)",
+    split == "test" & class == "spam" ~ "Held-out spam (2003)",
+    set == "hard_ham"                 ~ "Hard ham (2003)",
+    set == "spam_2"                   ~ "Spam (2005 archive)"
+  )) |>
+  summarise(share_spam = mean(predicted == "spam"), .by = c(version, group)) |>
+  mutate(group = factor(group, levels = c("Held-out ham (2003)", "Hard ham (2003)",
+                                          "Held-out spam (2003)", "Spam (2005 archive)")),
+         truth = if_else(str_detect(as.character(group), "ham"), "Real ham (bars should be low)",
+                         "Real spam (bars should be high)"))
+
+ggplot(group_rates, aes(x = group, y = share_spam, fill = version)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = scales::percent(share_spam, accuracy = 1)),
+            position = position_dodge(width = 0.9), vjust = -0.3, size = 3) +
+  facet_wrap(~ truth, scales = "free_x") +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1.1)) +
+  scale_fill_manual(values = c("#1F4E79", "#D98E04")) +
+  labs(title = "Share of emails the filter called spam",
+       x = NULL, y = "Called spam", fill = NULL) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+### What did the model learn?
+
+For each word, the log odds is how much more likely it is in spam than in ham (positive means a spam word, negative means a ham word). These are the most extreme words in each version:
+
+```{r top-words, fig.height=7, fig.width=9}
+top_words <- function(run, version) {
+  run$logp |>
+    pivot_wider(names_from = model_class, values_from = logp) |>
+    mutate(log_odds = spam - ham) |>
+    filter(rank(log_odds, ties.method = "first") <= 10 |
+           rank(-log_odds, ties.method = "first") <= 10) |>
+    mutate(version = version, leans = if_else(log_odds > 0, "spam", "ham"))
+}
+
+bind_rows(
+  top_words(raw_run,   "Words as they are"),
+  top_words(strip_run, "HTML tags removed")
+) |>
+  ggplot(aes(x = log_odds, y = reorder(word, log_odds), fill = leans)) +
+  geom_col() +
+  facet_wrap(~ version, scales = "free_y") +
+  scale_fill_manual(values = c(ham = "#1F4E79", spam = "#C0504D")) +
+  labs(title = "Words the model leans on most", x = "Log odds (spam vs. ham)", y = NULL, fill = "Leans") +
+  theme_minimal()
+```
+
+```{r numbers}
+raw_ho   <- held_out |> filter(version == "Words as they are")
+strip_ho <- held_out |> filter(version == "HTML tags removed")
+rate <- function(v, s) {
+  other_summary |> filter(version == v, set == s) |> pull(share_flagged)
+}
+```
+
+## Conclusions
+
+**On emails like the ones it trained on, the filter looks excellent.** On the held-out 2003 emails, the plain version got **`r scales::percent(raw_ho$accuracy, accuracy = 0.1)`** right, compared to **`r scales::percent(raw_ho$baseline, accuracy = 0.1)`** for always guessing ham. It caught **`r raw_ho$caught` of the `r raw_ho$caught + raw_ho$missed`** spam emails and made **`r raw_ho$false_alarms`** false alarms. With HTML tags removed it got **`r scales::percent(strip_ho$accuracy, accuracy = 0.1)`**.
+
+**On the separate collections, the filter struggles with harder legitimate messages.** It flagged **`r scales::percent(rate("Words as they are", "hard_ham"), accuracy = 0.1)`** of the hard ham as spam, which means most of the non-spam emails in that set would have landed in a spam folder. It caught **`r scales::percent(rate("Words as they are", "spam_2"), accuracy = 0.1)`** of the spam from the March 2005 archive. Stripping the HTML tags helped on both (`r scales::percent(rate("HTML tags removed", "hard_ham"), accuracy = 0.1)` of hard ham flagged, `r scales::percent(rate("HTML tags removed", "spam_2"), accuracy = 0.1)` of 2005 spam caught), but it did not fix the hard ham problem.
+
+**Why I think that happens:** the word charts show what the model actually learned. In the plain version the strongest spam words are mostly about how an email is formatted, things like font names and HTML table tags (`serif`, `helvetica`, `tahoma`, `tbody`), so it picked up "this is an HTML email" as a sign of spam. The strongest ham words (`rpm`, `exmh`, `razor`, `perl`, `redhat`, plus `wrote` from reply quotes) are about Linux and programming, which tells me much of the ham came from technical mailing lists. So the model partly learned "technical plain-text email is ham, fancy formatted email is spam" and not what spam actually says. Hard ham is, by design, ham that looks like spam (including HTML formatting), which is exactly what trips that shortcut up. When I removed the HTML tags, many formatting words disappeared from the top of the chart and the filter did better, which supports this explanation. Several remaining words look like random strings and may be padding, but I cannot confirm their purpose. I cannot prove the explanation from this experiment alone, though.
+
+**What this means:** a high score on a held-out set from the same collection can overstate how a filter performs on unfamiliar mail. The separate-collection test is a useful stress test, but not a representative estimate for a real inbox. Its raw and cleaned accuracies are **`r scales::percent(other_all$accuracy[1], accuracy = 0.1)`** and **`r scales::percent(other_all$accuracy[2], accuracy = 0.1)`**, respectively, versus **`r scales::percent(other_all$baseline[1], accuracy = 0.1)`** for labeling every message as spam. Although neither version beats that accuracy benchmark, the benchmark would flag every legitimate email. The cleaned model improves precision, recall and F1 relative to the original model, but its false positives remain a serious concern.
+
+A few limits on all of this:
+
+- It is one corpus and one simple model. I did not try other classifiers, so I cannot say whether a better one would fix the hard ham problem.
+- The split rule (every fifth email), the vocabulary cutoff (10 uses), and the word definition (3+ letters) are all my own choices, and different choices would give somewhat different numbers.
+- I threw away the other headers on purpose. They would probably make the held-out score look even better, but for the wrong reasons (the same server and list names show up in both training and test mail).
+- The model uses word counts; it does not explicitly model capitalization, link structure, or reply context. The simple HTML regex does not decode MIME or HTML entities or remove all styles and encoded content. The two variants were compared on the same tests, so choosing the better one would require a fresh independent test to confirm its performance.
+
+If I had more time I would add a few simple features beyond word counts (the share of capital letters, number of links, whether the sender looks real), try a second classifier like logistic regression, and test on appropriately anonymized, consented email samples, which would provide a genuinely independent test.
+
+## References
+
+- Apache SpamAssassin. [Public mail corpus](https://spamassassin.apache.org/old/publiccorpus/).
+- Apache SpamAssassin. [Corpus documentation and revision history](https://spamassassin.apache.org/old/publiccorpus/readme.html).
+
+## AI Use
+
+Anthropic. (2026). *Claude Sonnet 5.5* [Large language model]. https://claude.ai. Accessed October 30, 2026.
+
+I used Claude to help plan the experiment, draft the R code and the write-up, and to check my results by re-implementing the same classifier separately in Python and comparing the numbers.
+
+OpenAI. (2026). *ChatGPT* [Large language model]. https://chatgpt.com/. Accessed December 19, 2026.
+
+I also used ChatGPT to review the assignment alignment, correct wording and reproducibility issues, and independently cross-check the classifier results in Python. I used it to prepare my presentation notes.
