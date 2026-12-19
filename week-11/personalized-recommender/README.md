@@ -6,5 +6,6 @@ I extended my Week 3A Global Baseline Estimate using user-to-user collaborative 
 - [Original Week 3A report](https://rpubs.com/NoelleMe/1461068)
 - [Original ratings data](../../week-03/)
 - [Rendered report on RPubs](https://rpubs.com/NoelleMe/1483740)
+- [Video presentation on YouTube](https://youtu.be/fk3quI0KLuw)
 
 To reproduce the report, open the `.qmd` file in RStudio and click **Render**. The analysis uses base R and `knitr` (the usual R Quarto rendering engine). Exact CSV snapshots are embedded as a fallback for the original GitHub data URLs, so no extra files are needed.
