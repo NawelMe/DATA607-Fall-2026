@@ -16,6 +16,8 @@ execute:
 
 [Rendered report on RPubs](https://rpubs.com/NoelleMe/1483740)
 
+[Video presentation on YouTube](https://youtu.be/fk3quI0KLuw)
+
 # Introduction
 
 In [Assignment 3A](https://rpubs.com/NoelleMe/1461068), I used a Global Baseline Estimate (GBE) to predict missing movie ratings. Although that model adjusts for how generous a rater is, it uses the same item popularity effect for everyone. This time, I use **user-to-user collaborative filtering** to account for similarities in rating preferences and compare it with my previous approach.
