@@ -19,6 +19,12 @@ execute:
 
 For this project I built a spam filter in R using the [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/), which contains emails labeled as spam or ham (not spam). I trained a classifier on labeled messages and tested it on unseen emails. My question is whether a filter that works well on familiar email types will still work on harder or different email collections.
 
+## Video Presentation
+
+{{< video https://youtu.be/J_q1sDTK20w >}}
+
+[Watch on YouTube](https://youtu.be/J_q1sDTK20w)
+
 ## Approach
 
 First I will download four sets of emails from the public SpamAssassin corpus, two from 2003 that I will use for training and testing, and two more (some tricky ham and a batch of spam in the March 2005 archive) that I will keep aside as a test on separate collections. Then I will read each email into R, split it into its subject and body, and break the text into words. I will hold back every fifth email from the 2003 sets as a test set and train a Naive Bayes classifier on the rest, using nothing but word counts. After that I will measure how well it does on the held-out emails and on the separate-collection emails, using accuracy, precision, recall, and F1. Finally I will look at which words the model leans on most, try a second version with the HTML tags stripped out, and write up what I think the results mean.
