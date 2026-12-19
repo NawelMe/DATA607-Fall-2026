@@ -18,3 +18,9 @@ The downloaded files stay in the local `corpus/` directory, excluded by `.gitign
 - [Quarto source](project4_spam_classifier.qmd)
 - [Rendered report on RPubs](https://rpubs.com/NoelleMe/1483781)
 - [Video presentation on YouTube](https://youtu.be/J_q1sDTK20w)
+
+## Video Presentation
+
+[![Watch the Project 4 video presentation](https://img.youtube.com/vi/J_q1sDTK20w/hqdefault.jpg)](https://youtu.be/J_q1sDTK20w)
+
+Click the thumbnail to watch the presentation on YouTube.
