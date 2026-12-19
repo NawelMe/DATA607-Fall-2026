@@ -5,4 +5,4 @@
 I examined LinkedIn Jobs from the perspectives of job seekers and employers. I used Scenario Design, reviewed the public website and official documentation, and proposed ways to improve career-goal matching, transparency, diversity, accessibility and evaluation.
 
 - [Quarto report](linkedin_jobs_recommender.qmd)
-- [RPubs profile](https://rpubs.com/NoelleMe): individual report link pending publication.
+- [Rendered report on RPubs](https://rpubs.com/NoelleMe/1483698)
