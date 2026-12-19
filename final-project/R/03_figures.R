@@ -1,6 +1,5 @@
 # GitHub: https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project
 # RPubs: https://rpubs.com/NoelleMe/1483815
-# YouTube: pending video URL
 
 ink <- "#152730"
 muted <- "#40535B"

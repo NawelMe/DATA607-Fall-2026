@@ -1,6 +1,5 @@
 # GitHub: https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project
 # RPubs: https://rpubs.com/NoelleMe/1483815
-# YouTube: pending video URL
 
 # Run from the project folder with Rscript run_analysis.R.
 # Add --refresh to acquire fresh snapshots from the public endpoints.

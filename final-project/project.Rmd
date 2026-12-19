@@ -18,7 +18,7 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.align = "center", out.width = "100%")
 ```
 
-[GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project) | [RPubs report](https://rpubs.com/NoelleMe/1483815) | **YouTube:** pending video URL
+[GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project) | [RPubs report](https://rpubs.com/NoelleMe/1483815)
 
 ```{r workflow}
 source("R/01_acquire.R")
