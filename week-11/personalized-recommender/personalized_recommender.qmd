@@ -14,7 +14,7 @@ execute:
 
 [GitHub source notebook](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-11/personalized-recommender/personalized_recommender.qmd)
 
-[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483700)
+[Rendered report on RPubs](https://rpubs.com/NoelleMe/1483740)
 
 # Introduction
 
