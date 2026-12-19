@@ -22,6 +22,20 @@ In [Assignment 3A](https://rpubs.com/NoelleMe/1461068), I used a Global Baseline
 
 My output is a predicted rating on the original 1–5 scale and a ranked list of up to three unrated titles per rater. I implement the model from scratch in R and evaluate it on known ratings that are temporarily hidden from the model.
 
+# Approach
+
+I wanted to see whether using similarities between people would improve the rating predictions from my previous Global Baseline Estimate.
+
+I reused the two rating datasets from Assignment 3A. The course dataset contains 16 critics, six films and 61 observed ratings. My Week 2 sample contains 28 observed ratings constructed from public aggregate scores, so I analyzed it separately rather than treating it as a live survey. I kept missing ratings as NA.
+
+I implemented user-to-user collaborative filtering in R. I centered the ratings around each user's average and compared users on items they had both rated. I required at least two common ratings, reduced the influence of small overlaps and selected up to three positively similar neighbors.
+
+I predicted missing ratings using the neighbors' weighted rating deviations, kept the predictions on the 1-5 scale and ranked up to three unrated items per user. When no useful neighbor was available, I used my previous baseline formula.
+
+I evaluated both models by hiding one known rating at a time and rebuilding the model without it. I compared RMSE and MAE on the same held-out ratings. For the course data, RMSE fell from 1.003 to 0.922, and MAE fell from 0.736 to 0.673. Neighbors contributed to 48 of the 61 predictions.
+
+I found this improvement encouraging, but the datasets are too small to draw broad conclusions. I would collect more genuine ratings before testing whether the recommendations help users choose films.
+
 # 1. Data and preparation
 
 I reuse both datasets from my [Week 3A source report](https://github.com/NawelMe/DATA607-Fall-2026/blob/main/week-03/week3_gbe.qmd). The main dataset is the course's table of 16 movie critics and six films. The second dataset is my Week 2 representative sample, constructed from publicly available aggregate ratings rather than a survey of five real people. I keep them separate because they represent different titles and different kinds of evidence. I do not treat either as a new survey I conducted.
