@@ -1,0 +1,79 @@
+NYC subway elevator availability
+Recorded R code walkthrough
+Synthetic narration
+
+0:00   Run the project
+
+This code walkthrough reproduces the comparison of subway elevator availability in Queens and Manhattan in 2025.
+
+The project folder contains both original inputs, so the analysis runs offline after R and its two packages are installed.
+
+Run R script, run analysis dot R, to build the results. Render project dot R M D to rebuild the HTML report.
+
+The walkthrough uses a synthetic narrator.
+
+0:26   Acquire the CSV and station JSON
+
+The first query downloads elevator records from January through December 2025 from New York State Open Data.
+
+Its response is a C S V file. The second query requests the complete station directory as J S O N.
+
+The project reads the saved snapshots by default. Pass dash dash refresh to request new copies.
+
+Station and equipment identifiers remain text so the join does not change their values.
+
+0:54   Build a one-row-per-station lookup
+
+The station response contains four hundred ninety-six rows, but only four hundred ninety-three distinct station identifiers.
+
+Queensboro Plaza, for example, appears once for the N and W trains and once for the 7 train.
+
+The unique operation removes repeated station identities before the match.
+
+The checks require each elevator record to match a station and require both sources to agree on the borough and complex.
+
+1:22   Validate hours and keep the coverage counts
+
+The two boroughs have three thousand forty-nine elevator-month records.
+
+The checks reject repeated equipment and month pairs, missing hour totals, and working hours above eligible hours.
+
+One hundred forty-seven records have no eligible hours. They stay in the coverage table and are left out of the rate.
+
+The M T A excludes hours for capital rehabilitation and certain other outage categories from this measure.
+
+1:47   Calculate the two borough rates
+
+For each borough, add the working hours and add the eligible hours separately.
+
+Divide the first sum by the second. This counts each eligible hour once across equipment and months.
+
+The same calculation by borough and month supplies the two lines in the monthly plot.
+
+2:04   Resample whole station complexes
+
+The bootstrap draws station complexes within each borough, with replacement.
+
+The same complex might appear more than once in a draw. Its elevators and months move together through their hour totals.
+
+For every draw, calculate the Queens rate minus the Manhattan rate. Repeat ten thousand times, using the fixed seed.
+
+The two point five and ninety-seven point five percent quantiles give the interval endpoints.
+
+2:30   Check the output
+
+The recorded annual availability is ninety-eight point three one percent in Queens and ninety-seven point zero seven percent in Manhattan.
+
+The observed gap is one point two four percentage points. The bootstrap interval runs from zero point zero five to two point six eight points.
+
+The interval excludes zero, which supports a difference under this model. The hypothesis was stated explicitly after the initial analysis.
+
+Queens is ahead in all twelve months. The gap drops to zero point two nine points for N Y C T managed equipment alone.
+
+3:03   Read the result in context
+
+The two differently styled lines show the monthly rates. Queens is the solid line with circles.
+
+Station complexes and the two boroughs have different equipment mixes. This comparison leaves the cause of the gap open.
+
+A borough average also leaves out the entrance and platform you need for a trip. Use current M T A outage information to check your route.

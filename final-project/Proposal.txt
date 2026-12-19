@@ -1,0 +1,4 @@
+Getting Around NYC
+Comparing Subway Elevator Reliability in Queens and Manhattan
+
+When I take the subway with my son, I plan around the entrances and elevators I need. I live in Queens and have a visual impairment, so an outage adds another step to a trip I have already worked out. For this project, I will compare subway elevator reliability in Queens and Manhattan in 2025. I will measure reliability as the percentage of hours counted by the MTA when elevators were working. I expect the two boroughs to have different availability rates. In R, I will match the MTA’s monthly availability CSV with station records from its JSON API. I will resample whole station complexes with replacement within each borough 10,000 times, keeping their elevators and months together. I will recalculate the Queens minus Manhattan gap each time and check whether the 95% bootstrap interval excludes zero.
