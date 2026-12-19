@@ -1,5 +1,5 @@
 # GitHub: https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project
-# RPubs: pending publication
+# RPubs: https://rpubs.com/NoelleMe/1483815
 # YouTube: pending video URL
 
 boroughs <- c("Queens", "Manhattan")
