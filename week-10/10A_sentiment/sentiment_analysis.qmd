@@ -374,4 +374,4 @@ To take this further I would try a negation-aware method (bigrams like "not good
 
 ## AI Use
 
-I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial.
+I completed the analysis myself and used Claude for proofreading.
