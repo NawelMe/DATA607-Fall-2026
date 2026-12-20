@@ -1,14 +1,14 @@
 ---
 title: "Getting Around NYC"
 subtitle: "Subway elevator reliability in Queens and Manhattan in 2025"
-author: "Noelle Messaoudi · DATA 607"
+author: "Noelle Messaoudi"
 output:
   html_document:
     self_contained: true
     toc: true
-    theme: null
-    mathjax: null
+    theme: flatly
     highlight: tango
+    code_folding: hide
     css: report.css
 ---
 
@@ -18,7 +18,7 @@ knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.align = "center", out.width = "100%")
 ```
 
-[GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project) | [RPubs report](https://rpubs.com/NoelleMe/1483815)
+[GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project) | **RPubs:** https://rpubs.com/NoelleMe/1483815
 
 ```{r workflow}
 source("R/01_acquire.R")
@@ -104,17 +104,43 @@ monthly_plot(results)
 
 I used a station-complex bootstrap, a technique I learned for this project. An elevator appears in several months, and a complex often has more than one elevator. Resampling individual rows would break those groups. Instead, I drew `r s$complexes[1]` Queens complexes and `r s$complexes[2]` Manhattan complexes with replacement. I carried each selected complex's full set of working and eligible hours into the calculation. I repeated the comparison `r number(gap$draws)` times using R random seed `r gap$seed` and used the 2.5th and 97.5th percentiles of the simulated gaps as the interval. Each replicate recalculated the ratio of total working hours to total eligible hours in each borough before subtracting Manhattan from Queens.
 
-The resulting interval was `r pp(gap$ci_low_pp)` to `r pp(gap$ci_high_pp)` percentage points in Queens' favor. The interval excluded zero, which supports the working alternative to equal availability under this resampling model; this is exploratory evidence, not a confirmatory significance claim. The lower end was close to zero. This interval shows how much the gap shifts when I vary the mix of complexes from the ones observed. The historical rates themselves describe the records I have. The resampling treats complexes within a borough as independent of one another and keeps the 2025 period fixed. Shared system-wide disruptions could violate that independence assumption. The interval does not capture uncertainty about future years.
+The 95% interval ran from `r pp(gap$ci_low_pp)` to `r pp(gap$ci_high_pp)` percentage points in Queens' favor. It excluded zero, but the lower end was close to zero. I see this as exploratory evidence of a difference under my resampling model, not a confirmatory test. I chose the hypothesis after seeing the data. The observed rates describe the recorded hours in 2025. The interval reflects variation in the mix of station complexes, assuming complexes are independent within each borough. System-wide disruptions might affect several complexes together. I would not use this interval to predict availability in another year.
 
 ```{r interval, fig.height=2.4, fig.cap="Figure 3. Observed gap and 95% station-complex bootstrap interval. The dashed reference marks zero.", fig.alt="The dot marks Queens ahead by 1.24 percentage points. The 95% interval extends from 0.05 to 2.68 points, slightly above the zero reference."}
 interval_plot(results)
 ```
 
-I gave every elevator equal weight as a check. The gap was `r pp(gap$equal_elevator_gap_pp)` points in Queens' favor. When I limited the comparison to elevators managed by New York City Transit, it shrank to `r pp(gap$nyct_gap_pp)` points. The group of elevators included affects the size of the difference. These records alone leave the reason for the borough gap open.
+## Does the comparison depend on who manages the elevator?
+
+I checked how much the result depended on the way I counted elevators. Giving each elevator equal weight reduced the gap to `r pp(gap$equal_elevator_gap_pp)` percentage points. Restricting the data to NYCT-managed elevators reduced it to `r pp(gap$nyct_gap_pp)` points.
+
+```{r manager-comparison}
+manager_totals <- aggregate(cbind(available, eligible) ~ borough + manager,
+                            data = prepared$valid, FUN = sum)
+manager_totals$availability <- 100 * manager_totals$available / manager_totals$eligible
+manager_totals$hour_share <- 100 * manager_totals$eligible /
+  s$eligible[match(manager_totals$borough, s$borough)]
+manager_value <- function(b, m, v) {
+  manager_totals[manager_totals$borough == b & manager_totals$manager == m, v]
+}
+managers <- c("NYCT", "Third Party")
+manager_table <- data.frame(
+  Manager = managers,
+  "Queens availability" = pct(sapply(managers, function(m) manager_value("Queens", m, "availability"))),
+  "Manhattan availability" = pct(sapply(managers, function(m) manager_value("Manhattan", m, "availability"))),
+  "Queens share of eligible hours" = pct(sapply(managers, function(m) manager_value("Queens", m, "hour_share"))),
+  "Manhattan share of eligible hours" = pct(sapply(managers, function(m) manager_value("Manhattan", m, "hour_share"))),
+  check.names = FALSE
+)
+knitr::kable(manager_table, row.names = FALSE,
+             caption = "Availability and eligible-hour share by equipment manager.")
+```
+
+I found the largest difference among third-party-managed elevators. Their availability was `r pct(manager_value('Queens', 'Third Party', 'availability'))` in Queens and `r pct(manager_value('Manhattan', 'Third Party', 'availability'))` in Manhattan. Third-party equipment accounted for `r pct(manager_value('Queens', 'Third Party', 'hour_share'))` of Queens' eligible hours and `r pct(manager_value('Manhattan', 'Third Party', 'hour_share'))` in Manhattan. The smaller NYCT-only gap makes me cautious about attributing the overall difference to borough alone. I did not test a causal effect of management or calculate separate confidence intervals for these checks.
 
 ## What the rates mean for a trip
 
-The borough rate pools hours from many elevators. A route from the street to your platform might require two working elevators at the same time, and a capital replacement might close one for weeks. The measure leaves out capital outage hours and covers equipment already in the data. To plan your trip, check the MTA's current outage information for the specific entrance and platform you need.
+The borough rate pools hours from many elevators. As someone with a visual impairment, I need every elevator on my route to work, not an average across the borough. An elevator undergoing capital replacement might be unavailable for weeks, yet those hours are outside this measure. The data also leave out stations without elevators. When planning a trip, check the MTA's current outage information for the entrance and platform you need.
 
 ## Sources and reproduction
 
