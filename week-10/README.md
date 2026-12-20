@@ -8,6 +8,7 @@ I reproduced the main Chapter 2 examples from *Text Mining with R* using Jane Au
 - [Chapter 2](https://www.tidytextmining.com/sentiment.html)
 - [Original code](https://github.com/juliasilge/tidy-text-mining/blob/main/02-sentiment-analysis.Rmd)
 - [Published report on RPubs](https://rpubs.com/NoelleMe/1483422)
+- [Video presentation: Watch on YouTube](https://youtu.be/1255u5oK4Mg)
 
 ## Assignment 10B — Nobel Prize API
 
