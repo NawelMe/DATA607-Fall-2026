@@ -11,7 +11,7 @@
 
 What was the difference (Queens minus Manhattan) in the percentage of eligible subway elevator-hours that elevators were working in 2025?
 
-The observed rates were 98.31% in Queens and 97.07% in Manhattan, a difference of 1.24 percentage points. The original R station-complex bootstrap (10,000 resamples; seed 607) reported a 95% percentile interval of 0.05 to 2.68 percentage points. This exploratory result depends on the eligible-hour definition and the mix of elevators.
+The observed rates were 98.31% in Queens and 97.07% in Manhattan, a difference of 1.24 percentage points. The original R station-complex bootstrap (10,000 resamples; seed 607) reported a 95% percentile interval of 0.05 to 2.68 percentage points. The gap fell to 1.16 percentage points with equal elevator weights and to 0.29 points when I restricted the analysis to NYCT-managed elevators. For third-party-managed elevators, availability was 97.91% in Queens and 92.34% in Manhattan. I treat these comparisons as descriptive. They do not establish a causal effect of management or borough. The bootstrap interval is exploratory and describes variation in the mix of observed 2025 station complexes.
 
 ## Reproduce the analysis
 
