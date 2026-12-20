@@ -6,6 +6,7 @@
 
 - [GitHub project](https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project)
 - [RPubs report](https://rpubs.com/NoelleMe/1483815)
+- [Video presentation (YouTube)](https://youtu.be/u0DrCcPnaqI)
 
 ## Research question
 
