@@ -332,4 +332,4 @@ To take it further I would bring in the `nobelPrizes` API endpoint to check priz
 
 ## AI Use
 
-I completed the analysis myself and used Claude for proofreading. I used ChatGPT for final editorial.
+I completed the analysis myself and used Claude for proofreading.
