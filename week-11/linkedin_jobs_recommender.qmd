@@ -141,4 +141,4 @@ I would define relevance using user feedback or meaningful later actions, while 
 
 ## AI Use
 
-I used ChatGPT to assist with source research and editorial review of the report.
+I used ChatGPT to assist with source research.
