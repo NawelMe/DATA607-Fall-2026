@@ -1,5 +1,6 @@
 GitHub: https://github.com/NawelMe/DATA607-Fall-2026/tree/main/final-project
 RPubs: https://rpubs.com/NoelleMe/1483815
+Video presentation: https://youtu.be/u0DrCcPnaqI
 
 GETTING AROUND NYC
 Noelle Messaoudi | DATA 607
