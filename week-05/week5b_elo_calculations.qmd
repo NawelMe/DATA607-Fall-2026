@@ -1,10 +1,13 @@
 ---
 title: "Assignment 5B: Chess Elo Calculations"
-author: "Noelle"
-date: 09/25/2026
+author: "Noelle Messaoudi"
+date: "2026-11-22"
 format:
   html:
     toc: true
+    embed-resources: true
+    code-fold: false
+    theme: cosmo
 execute:
   echo: true
   warning: false
@@ -13,13 +16,13 @@ execute:
 
 # Introduction
 
-This report uses the chess tournament cross-table from Project 1 (64 players, 7 rounds) to ask which players scored more, and which scored fewer, points than their ratings predicted. For every game we compute the **expected score** with the Elo formula from the pre-tournament ratings of the two players, add up each player's expected points, and subtract them from the points they actually scored. We then list the five biggest overperformers and the five biggest underperformers.
+I used the chess tournament data from Project 1 to compare the points each of 64 players earned with the points their pre-tournament ratings predicted. The tournament had seven rounds. I calculated each player’s expected score against each opponent, added the scores across rounds, and subtracted the expected total from the actual total. A positive difference means the player did better than expected; a negative difference means the player did worse than expected.
 
 # Approach
 
-I will read the tournament text file and pull out each player's information and game results. I will match each game with the opponent's record to check that the results agree. Next, I will use the players' ratings to calculate the expected score for each game. I will add those expected scores for each player, compare them with the points the player actually earned, and identify the players with the largest differences.
+I read the tournament text file in R using tidyverse, extracted each player’s information and game results, and checked that each result agreed with the opponent’s record. I then used the two pre-tournament ratings to calculate expected scores, summed them by player, compared them with the official points, and ranked the differences.
 
-I will calculate the expected score of a player with rating $R_A$ against an opponent with rating $R_B$ using the Elo formula below.
+I calculate the expected score of a player with rating $R_A$ against an opponent with rating $R_B$ using the Elo formula below.
 
 $$E_A = \frac{1}{1 + 10^{(R_B - R_A)/400}}$$
 
@@ -99,11 +102,16 @@ games <- map(4:10, \(i) str_split_i(players$player_line, "\\|", i)) |>
 table(games$result)
 
 stopifnot(nrow(games) == 448)
+stopifnot(all(games$result %in% c("W", "D", "L", "H", "B", "U", "X")))
+stopifnot(!anyDuplicated(games[c("pair_num", "round")]))
 stopifnot(sum(is.na(games$opp_num)) == 40)
 stopifnot(all(is.na(games$opp_num) == games$result %in% c("H", "B", "U", "X")))
 
 # Mirror test: if A beat B in round r, B must show a loss to A in round r
 played <- games |> filter(!is.na(opp_num))
+stopifnot(all(played$opp_num %in% players$pair_num),
+          all(played$opp_num != played$pair_num),
+          all(played$result %in% c("W", "D", "L")))
 mirror <- played |>
   rename(pair_num = opp_num, opp_num = pair_num) |>
   mutate(mirror_result = case_when(result == "W" ~ "L", result == "L" ~ "W", TRUE ~ "D")) |>
@@ -118,7 +126,7 @@ stopifnot(0.5 * sum(games$result == "H") + sum(games$result %in% c("B", "X")) ==
 
 # Step 4: Elo expected score for every game
 
-For rounds with an opponent, I calculate expected points from the two pre-tournament ratings. I treat rounds without an opponent as neutral by assigning the actual points to the expected total as well.
+For rounds with an opponent, I calculate expected points from the two pre-tournament ratings. A win is worth 1 point, a draw 0.5, and a loss 0. For example, two equally rated players each have an expected score of 0.5. This is an expected number of points, not simply a win probability because draws are possible. For rounds without an opponent, there is no Elo prediction; I add the actual awarded points to both totals as a neutral adjustment.
 
 ```{r elo}
 elo_expected <- function(rating, opp_rating) {
@@ -136,7 +144,13 @@ games_elo <- games |>
   left_join(select(players, pair_num, rating = pre_rating), by = "pair_num") |>
   left_join(select(players, opp_num = pair_num, opp_rating = pre_rating), by = "opp_num") |>
   mutate(actual   = unname(points[result]),
-         expected = coalesce(elo_expected(rating, opp_rating), actual))
+         expected = if_else(is.na(opp_num), actual,
+                            elo_expected(rating, opp_rating)))
+
+# A missing rating in a played game must be treated as a data error.
+stopifnot(!anyNA(games_elo$rating), !anyNA(games_elo$actual))
+stopifnot(all(!is.na(games_elo$opp_rating[!is.na(games_elo$opp_num)])))
+stopifnot(!anyNA(games_elo$expected))
 
 stopifnot(nrow(games_elo) == 448)
 stopifnot(near(sum(games_elo$actual), 220), near(sum(games_elo$expected), 220))
@@ -170,8 +184,8 @@ stopifnot(sum(player_summary$games_played < 7) == 23)
 # Step 6: The five biggest over- and underperformers
 
 ```{r rank}
-top5    <- player_summary |> slice_max(diff, n = 5, with_ties = FALSE)
-bottom5 <- player_summary |> slice_min(diff, n = 5, with_ties = FALSE)
+top5 <- player_summary |> arrange(desc(diff), pair_num) |> slice_head(n = 5)
+bottom5 <- player_summary |> arrange(diff, pair_num) |> slice_head(n = 5)
 
 show <- function(d) {
   d |>
@@ -182,7 +196,7 @@ show <- function(d) {
 }
 ```
 
-The Actual and Expected columns include points awarded in rounds without an opponent. Those rounds contribute zero to the Difference column.
+The Actual column is the official tournament score. Expected includes the sum of Elo predictions for played games plus points awarded in rounds without an opponent. Those rounds contribute zero to Difference. The 408 played player-round records represent 204 distinct games; the remaining 40 records have no opponent. Rankings use unrounded differences; displayed values are rounded to two decimals.
 
 **Overperformers** (actual points above the expectation)
 
@@ -241,9 +255,9 @@ player_summary |>
 
 # Conclusions and Findings
 
-I found Aditya Bajaj scored about 4.05 points above his Elo expectation, the largest positive difference. Loren Schwiebert scored about 2.78 points below his expectation, the largest negative difference. Expected score estimates points based on the ratings of a player and their opponents.
+Aditya Bajaj earned 6 points compared with 1.95 expected, giving the largest positive difference (+4.05). Loren Schwiebert earned 3.5 points compared with 6.28 expected, giving the largest negative difference (-2.78). Overall, 28 players scored above expectation and 36 scored below. The actual and adjusted expected totals both equal 220 points, so their differences sum to zero (apart from floating-point rounding).
 
-Some low-rated players performed better than their ratings suggested. Provisional ratings based on few games are less reliable, and improving players might have outgrown their earlier ratings. A single tournament offers limited evidence about whether this performance will continue.
+The five largest positive differences came from players with a lower average starting rating than the five largest negative differences. This is a descriptive comparison of the two extreme groups, not evidence that lower-rated players generally outperform. Provisional ratings are based on fewer games and may be less stable. One tournament cannot tell us whether these results will continue.
 
 My results cover one tournament and one Elo formula. I would compare these results with the post-tournament ratings, repeat the analysis across several tournaments, and check my calculations against another Elo implementation.
 
@@ -251,4 +265,4 @@ My results cover one tournament and one Elo formula. I would compare these resul
 
 Anthropic. (2026). *Claude Sonnet 5* [Large language model]. https://claude.ai. Accessed September 24, 2026.
 
-I used Claude for clarification on the Elo formula and regular expressions, assistance with specific portions of my R code, and proofreading. I completed the analysis, reviewed the code, checked the results against calculations, and made the final revisions to the report. I also used ChatGPT to check the results independently and help revise the explanations and ranking code.
+I used Claude to clarify the Elo formula and regular expressions, assist with specific portions of my R code, and proofread my report.
